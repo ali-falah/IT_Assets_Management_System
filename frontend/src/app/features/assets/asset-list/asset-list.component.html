@@ -12,9 +12,21 @@
 
       <!-- Filter -->
       <button (click)="toggleFilters()" [class.bg-indigo-50]="showFloatingFilters" [class.text-primary]="showFloatingFilters" [class.border-indigo-200]="showFloatingFilters"
-        class="bg-white border border-slate-200 text-slate-700 px-2.5 py-1.5 rounded-lg text-xs font-semibold hover:bg-slate-50 transition-colors flex items-center gap-1.5 shadow-2xs active:scale-95">
+        class="bg-white border border-slate-200 text-slate-700 px-2.5 py-1.5 rounded-lg text-xs font-semibold hover:bg-slate-50 transition-colors flex items-center gap-1.5 shadow-2xs active:scale-95"
+        aria-label="Toggle column filters" [attr.aria-expanded]="showFloatingFilters">
         <lucide-icon name="filter" [size]="14"></lucide-icon>
         <span>Filter</span>
+        <span *ngIf="activeFilterCount > 0" class="inline-flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-bold">
+          {{ activeFilterCount }}
+        </span>
+      </button>
+
+      <!-- Clear all filters -->
+      <button *ngIf="activeFilterCount > 0" (click)="clearAllFilters()"
+        class="bg-white border border-slate-200 text-slate-500 hover:text-rose-600 hover:border-rose-200 px-2.5 py-1.5 rounded-lg text-xs font-semibold hover:bg-rose-50 transition-colors flex items-center gap-1 shadow-2xs active:scale-95"
+        title="Clear all filters" aria-label="Clear all filters">
+        <lucide-icon name="x" [size]="13"></lucide-icon>
+        <span>Clear</span>
       </button>
 
       <!-- Import -->
@@ -68,28 +80,35 @@
         <button (click)="toggleMobileSearch()"
           [ngClass]="mobileSearchOpen || currentSearchTerm ? 'bg-indigo-50 text-indigo-600 border-indigo-200 shadow-xs' : 'text-slate-500 hover:text-slate-800 bg-white border-slate-200'"
           class="p-1.5 rounded-lg border shadow-2xs transition-all active:scale-95"
-          title="Search Assets">
+          title="Search Assets" aria-label="Search assets">
           <lucide-icon name="search" [size]="15"></lucide-icon>
+        </button>
+
+        <!-- Clear Filters Icon Button -->
+        <button *ngIf="activeFilterCount > 0" (click)="clearAllFilters()"
+          class="p-1.5 text-slate-500 hover:text-rose-600 bg-white rounded-lg border border-slate-200 shadow-2xs transition-all active:scale-95"
+          title="Clear all filters" aria-label="Clear all filters">
+          <lucide-icon name="x" [size]="15"></lucide-icon>
         </button>
 
         <!-- Import Icon Button -->
         <button *ngIf="permissions.canManageAssets" (click)="showImportModal = true"
           class="p-1.5 text-slate-500 hover:text-indigo-600 bg-white rounded-lg border border-slate-200 shadow-2xs transition-all active:scale-95"
-          title="Import Assets">
+          title="Import Assets" aria-label="Import assets">
           <lucide-icon name="upload" [size]="15"></lucide-icon>
         </button>
 
         <!-- Export Excel Icon Button -->
         <button (click)="exportToExcel()"
           class="p-1.5 text-emerald-600 hover:bg-emerald-50 bg-white rounded-lg border border-slate-200 shadow-2xs transition-all active:scale-95"
-          title="Export to Excel">
+          title="Export to Excel" aria-label="Export to Excel">
           <lucide-icon name="download" [size]="15"></lucide-icon>
         </button>
 
         <!-- Refresh Button -->
         <button (click)="loadAssets(currentFilters)"
           class="p-1.5 text-slate-500 hover:text-indigo-600 bg-white rounded-lg border border-slate-200 shadow-2xs transition-all active:scale-95"
-          title="Refresh">
+          title="Refresh" aria-label="Refresh assets">
           <lucide-icon name="refresh-cw" [size]="15" [class.animate-spin]="loading"></lucide-icon>
         </button>
 
@@ -200,7 +219,10 @@
     <div class="flex items-center gap-1.5 overflow-x-auto custom-scrollbar py-0.5 min-w-0 shrink-0">
       <button (click)="filterByStatus(null)" class="filter-pill !py-1.5 !px-3 !text-xs !rounded-lg shrink-0" [class.active]="!selectedStatusId">All Assets</button>
       <button *ngFor="let status of statuses" (click)="filterByStatus(status.id)" class="filter-pill !py-1.5 !px-3 !text-xs !rounded-lg shrink-0"
-        [class.active]="selectedStatusId === status.id">{{ status.name }}</button>
+        [class.active]="selectedStatusId === status.id">
+        {{ status.name }}
+        <span *ngIf="statusCounts[status.id] !== undefined" class="ml-1 text-[10px] opacity-70">{{ statusCounts[status.id] }}</span>
+      </button>
     </div>
   </div>
 
@@ -295,7 +317,7 @@
 
       <!-- Asset Cards -->
       <div *ngIf="assets.length > 0" class="space-y-3">
-        <div *ngFor="let asset of assets"
+        <div *ngFor="let asset of mobileAssets; trackBy: trackByAssetId"
           class="asset-card bg-white rounded-2xl border border-slate-100 shadow-sm p-4 transition-all">
 
           <!-- Card top row -->
@@ -313,9 +335,10 @@
             </div>
 
             <!-- Inline status badge / selector -->
-            <select [value]="asset.status?.id || asset.statusId"
+            <select [ngModel]="asset.statusId"
               [disabled]="!permissions.canManageAssets || !!asset.assignedUserId"
-              (change)="onMobileStatusChange(asset, $any($event).target.value)"
+              (ngModelChange)="onMobileStatusChange(asset, $event)"
+              aria-label="Asset status"
               class="shrink-0 text-[11px] font-bold rounded-full px-2.5 py-1 border-0 outline-none cursor-pointer ml-1"
               [ngStyle]="{'background': '#f1f5f9', 'color': '#64748b'}">
               <option *ngFor="let s of statuses" [value]="s.id">{{ s.name }}</option>
@@ -366,6 +389,15 @@
               Delete
             </button>
           </div>
+        </div>
+
+        <!-- Mobile pagination -->
+        <div *ngIf="assets.length > 0" class="flex flex-col items-center gap-2 pt-2 pb-4 text-xs text-slate-500">
+          <span>Showing {{ mobileAssets.length }} of {{ assets.length }} assets</span>
+          <button *ngIf="hasMoreMobileAssets" (click)="loadMoreMobileAssets()"
+            class="px-4 py-2 bg-white border border-slate-200 text-indigo-600 font-semibold rounded-xl hover:bg-indigo-50 hover:border-indigo-200 transition-colors active:scale-95 shadow-2xs">
+            Load more
+          </button>
         </div>
       </div>
     </div>

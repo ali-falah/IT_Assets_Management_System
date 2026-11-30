@@ -8,6 +8,7 @@ import { Observable, Subscription } from 'rxjs';
 import { Asset, AssetService } from '../../../core/services/asset.service';
 import { Assignment, AssignmentService } from '../../../core/services/assignment.service';
 import { DIRECT_LAPTOP_TRANSFER_MESSAGE, isDamagedStatus, isDirectLaptopTransfer, isLaptopAssignmentFromStock, isLaptopCategory, isRemovedStatus, isStockStatus } from '../../../core/utils/asset-rules';
+import { getStatusBadgeClass, getStatusDotClass, getStatusTone } from '../../../core/utils/status-colors';
 import { Location, MasterDataService, Status } from '../../../core/services/master-data.service';
 import { User, UserService } from '../../../core/services/user.service';
 import { PermissionsService } from '../../../core/services/permissions.service';
@@ -261,43 +262,12 @@ export class AssetDrawerComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   getStatusBadgeClass(statusName?: string): string {
-    const name = (statusName || this.asset?.status?.name || '').toLowerCase();
-    if (name.includes('stock') || name.includes('available')) {
-      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-    }
-    if (name.includes('use') || name.includes('assigned')) {
-      return 'bg-blue-50 text-blue-700 border-blue-200';
-    }
-    if (name.includes('service') || name.includes('maintenance') || name.includes('repair')) {
-      return 'bg-amber-50 text-amber-800 border-amber-200';
-    }
-    if (name.includes('damaged') || name.includes('broken')) {
-      return 'bg-rose-50 text-rose-700 border-rose-200';
-    }
-    if (name.includes('removed') || name.includes('retired') || name.includes('disposed')) {
-      return 'bg-slate-100 text-slate-600 border-slate-200';
-    }
-    return 'bg-purple-50 text-purple-700 border-purple-200';
+    return getStatusBadgeClass(statusName || this.asset?.status?.name);
   }
 
   getStatusDotClass(statusName?: string): string {
-    const name = (statusName || this.asset?.status?.name || '').toLowerCase();
-    if (name.includes('stock') || name.includes('available')) {
-      return 'bg-emerald-500 ring-2 ring-emerald-200 animate-pulse';
-    }
-    if (name.includes('use') || name.includes('assigned')) {
-      return 'bg-blue-500';
-    }
-    if (name.includes('service') || name.includes('maintenance')) {
-      return 'bg-amber-500';
-    }
-    if (name.includes('damaged')) {
-      return 'bg-rose-500';
-    }
-    if (name.includes('removed') || name.includes('retired')) {
-      return 'bg-slate-400';
-    }
-    return 'bg-purple-500';
+    const name = statusName || this.asset?.status?.name;
+    return getStatusDotClass(name) + (getStatusTone(name) === 'stock' ? ' ring-2 ring-emerald-200 animate-pulse' : '');
   }
 
   // Quick Status Change from Drawer

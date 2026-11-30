@@ -12,6 +12,7 @@ import { Asset, AssetService } from '../../../core/services/asset.service';
 import { AssignmentService } from '../../../core/services/assignment.service';
 import { escapeHtml } from '../../../core/utils/escape-html';
 import { DIRECT_LAPTOP_TRANSFER_MESSAGE, isDirectLaptopTransfer, isLaptopAssignmentFromStock, isLaptopCategory } from '../../../core/utils/asset-rules';
+import { getStatusBadgeClass, getStatusDotClass, getStatusOrder, getStatusTone } from '../../../core/utils/status-colors';
 import { Location, MasterDataService, Status } from '../../../core/services/master-data.service';
 import { User, UserService } from '../../../core/services/user.service';
 import { PermissionsService } from '../../../core/services/permissions.service';
@@ -44,7 +45,8 @@ import { UserHoverCardComponent } from '../../../shared/components/user-hover-ca
           type="button"
           (click)="openDrawer($event)"
           class="p-1 hover:bg-indigo-50 rounded text-slate-400 hover:text-primary transition-all cursor-pointer"
-          title="Quick Inspect Drawer">
+          title="Quick Inspect Drawer"
+          aria-label="Quick inspect asset">
           <lucide-icon name="panel-right" [size]="13"></lucide-icon>
         </button>
         <button 
@@ -53,6 +55,7 @@ import { UserHoverCardComponent } from '../../../shared/components/user-hover-ca
           class="p-1 rounded transition-all cursor-pointer" 
           [ngClass]="copied ? 'bg-emerald-50 text-emerald-600' : 'hover:bg-slate-100 text-slate-400 hover:text-primary'"
           [title]="copied ? 'Copied!' : 'Copy Name'"
+          aria-label="Copy asset name"
         >
           <lucide-icon [name]="copied ? 'check' : 'copy'" [size]="13"></lucide-icon>
         </button>
@@ -128,7 +131,8 @@ export class AssetNameRenderer implements ICellRendererAngularComp {
         (mouseenter)="onHover($event)"
         (mouseleave)="onLeave()"
         class="text-primary hover:underline font-semibold cursor-pointer text-left truncate outline-none"
-        title="View User Details">
+        title="View User Details"
+        aria-label="View user details">
         {{ params.value }}
       </button>
       <span *ngIf="permissions.canManageAssets" class="opacity-0 group-hover/assign:opacity-100 text-[10px] text-slate-400 transition-opacity ml-auto">double-click to edit</span>
@@ -291,7 +295,7 @@ import { AssetLabelModalComponent } from '../../../shared/components/asset-label
 @Component({
   selector: 'app-asset-list',
   standalone: true,
-  imports: [CommonModule, RouterModule, LucideAngularModule, AgGridModule, FormsModule, AssetImportComponent, ConfirmationModalComponent, SearchableCellEditorComponent, UserDetailDialogComponent, AssetDrawerComponent, UserHoverCardComponent, PageHeaderActionsDirective, AssetLabelModalComponent],
+  imports: [CommonModule, RouterModule, LucideAngularModule, AgGridModule, FormsModule, AssetImportComponent, ConfirmationModalComponent, UserDetailDialogComponent, AssetDrawerComponent, UserHoverCardComponent, PageHeaderActionsDirective, AssetLabelModalComponent],
   templateUrl: './asset-list.component.html',
   styleUrls: ['./asset-list.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -471,6 +475,11 @@ export class AssetListComponent implements OnInit, OnDestroy {
   currentSearchTerm = '';   // tracks the live search keyword
   mobileSearchOpen = false;
   totalAssetsCount = 0;
+  statusCounts: Record<string, number> = {};
+  mobileVisibleCount = 50;
+  private readonly mobilePageSize = 50;
+  private skipNextSearchLoad = false;
+  private lastSearchLoadTerm = '';
   searchLoading = false;
 
   toggleMobileSearch(): void {
@@ -478,14 +487,54 @@ export class AssetListComponent implements OnInit, OnDestroy {
     this.cdr.markForCheck();
   }
 
+  get mobileAssets(): Asset[] {
+    return this.assets.slice(0, this.mobileVisibleCount);
+  }
+
+  get hasMoreMobileAssets(): boolean {
+    return this.assets.length > this.mobileVisibleCount;
+  }
+
+  loadMoreMobileAssets(): void {
+    this.mobileVisibleCount = Math.min(this.mobileVisibleCount + this.mobilePageSize, this.assets.length);
+    this.cdr.markForCheck();
+  }
+
+  trackByAssetId(index: number, asset: Asset): string {
+    return asset.id;
+  }
+
+  get activeFilterCount(): number {
+    let count = 0;
+    if (this.currentSearchTerm.trim()) count++;
+    if (this.selectedStatusId) count++;
+    if (this.currentFilters.userId) count++;
+    if (this.currentFilters.categoryId) count++;
+    if (this.gridApi) count += Object.keys(this.gridApi.getFilterModel() || {}).length;
+    return count;
+  }
+
+  clearAllFilters(): void {
+    this.skipNextSearchLoad = this.lastSearchLoadTerm !== '';
+    this.currentSearchTerm = '';
+    this.searchLoading = false;
+    this.selectedStatusId = null;
+    this.currentFilters = {};
+    this.searchSubject.next('');
+
+    this.showFloatingFilters = false;
+    if (this.gridApi) {
+      this.gridApi.setGridOption('floatingFiltersHeight', 0);
+      this.gridApi.setFilterModel(null);
+    }
+    this.rebuildColumnDefs();
+    this.loadAssets({});
+    this.saveTableState();
+    this.cdr.markForCheck();
+  }
+
   getStatusDotColor(statusName?: string): string {
-    const name = (statusName || '').toLowerCase();
-    if (name.includes('stock') || name.includes('ready') || name.includes('available')) return 'bg-emerald-400';
-    if (name.includes('assigned') || name.includes('deploy')) return 'bg-blue-400';
-    if (name.includes('maint') || name.includes('repair')) return 'bg-amber-400';
-    if (name.includes('damag') || name.includes('lost')) return 'bg-rose-400';
-    if (name.includes('retir') || name.includes('dispos')) return 'bg-slate-400';
-    return 'bg-indigo-400';
+    return getStatusDotClass(statusName);
   }
 
   // Inline edit state
@@ -522,16 +571,23 @@ export class AssetListComponent implements OnInit, OnDestroy {
       this.searchLoading = true;
     }
     this.currentFilters = params;
+    this.lastSearchLoadTerm = (params.search || '').trim();
     this.cdr.markForCheck();
 
     this.assetsSub = this.assetService.getAssets(params).subscribe({
       next: (res: any) => {
         this.assets = res.data;
         if (!params.statusId && !params.search) {
+          const counts: Record<string, number> = {};
+          res.data.forEach((asset: Asset) => {
+            counts[asset.statusId] = (counts[asset.statusId] || 0) + 1;
+          });
+          this.statusCounts = counts;
           this.totalAssetsCount = res.total || res.data.length;
         } else if (this.totalAssetsCount === 0 && res.data) {
           this.totalAssetsCount = res.total || res.data.length;
         }
+        this.mobileVisibleCount = this.mobilePageSize;
         this.loading = false;
         this.searchLoading = false;
         this.cdr.markForCheck();
@@ -547,7 +603,8 @@ export class AssetListComponent implements OnInit, OnDestroy {
 
   private rebuildColumnDefs() {
     if (!this.gridApi) return;
-    this.gridApi.setGridOption('columnDefs', this.buildColumnDefs());
+    const colDefs = this.buildColumnDefs().map(col => ({ ...col, floatingFilter: this.showFloatingFilters }));
+    this.gridApi.setGridOption('columnDefs', colDefs);
   }
 
   /** Load all master-data in parallel, then do ONE grid rebuild */
@@ -557,7 +614,9 @@ export class AssetListComponent implements OnInit, OnDestroy {
       locations: this.masterDataService.getLocations().pipe(take(1)),
       users: this.userService.getUsers().pipe(take(1))
     }).subscribe(({ statuses, locations, users }) => {
-      this.statuses = statuses;
+      this.statuses = [...statuses].sort((a, b) =>
+        getStatusOrder(a.name) - getStatusOrder(b.name) || a.name.localeCompare(b.name)
+      );
       this.locations = locations;
       this.users = users;
       this.rebuildColumnDefs();
@@ -815,13 +874,14 @@ export class AssetListComponent implements OnInit, OnDestroy {
   }
 
   async exportToExcel() {
-    if (!this.assets || this.assets.length === 0) {
+    const assetsToExport = this.getAssetsForExport();
+    if (assetsToExport.length === 0) {
       this.notifyWarning('No assets to export');
       return;
     }
     try {
       this.notifyInfo('Preparing Excel export...');
-      const dataToExport = this.assets.map(asset => ({
+      const dataToExport = assetsToExport.map(asset => ({
         'Name': asset.name,
         'Serial Number': asset.serialNumber,
         'Status': asset.status?.name || '',
@@ -836,6 +896,17 @@ export class AssetListComponent implements OnInit, OnDestroy {
       console.error('Failed to export assets to Excel:', err);
       this.notifyError('Failed to export assets to Excel');
     }
+  }
+
+  private getAssetsForExport(): Asset[] {
+    if (!this.gridApi) return [...this.assets];
+
+    const displayedAssets: Asset[] = [];
+    for (let index = 0; index < this.gridApi.getDisplayedRowCount(); index++) {
+      const rowNode = this.gridApi.getDisplayedRowAtIndex(index);
+      if (rowNode?.data) displayedAssets.push(rowNode.data);
+    }
+    return displayedAssets;
   }
 
   // ── Clone Asset ────────────────────────────────────────────────────
@@ -890,7 +961,7 @@ export class AssetListComponent implements OnInit, OnDestroy {
           return `
             <div class="flex items-center justify-between group">
               <span class="truncate font-mono text-xs">${escapeHtml(params.value)}</span>
-              <button class="copy-btn opacity-0 group-hover:opacity-100 p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-primary transition-all ml-2 flex items-center justify-center cursor-pointer" title="Copy">
+              <button class="copy-btn opacity-0 group-hover:opacity-100 p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-primary transition-all ml-2 flex items-center justify-center cursor-pointer" title="Copy" aria-label="Copy serial number">
                 <svg class="copy-icon" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
                 <svg class="check-icon hidden text-emerald-600" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
               </button>
@@ -937,26 +1008,9 @@ export class AssetListComponent implements OnInit, OnDestroy {
         cellEditorParams: { values: this.statuses.map(s => s.name) },
         cellRenderer: (params: any) => {
           const name = params.value || 'Unknown';
-          const lower = name.toLowerCase();
-          let badgeCls = 'bg-purple-50 text-purple-700 border-purple-200/80';
-          let dotCls = 'bg-purple-500';
-
-          if (lower.includes('stock') || lower.includes('available')) {
-            badgeCls = 'bg-emerald-50 text-emerald-700 border-emerald-200/80';
-            dotCls = 'bg-emerald-500 ring-2 ring-emerald-200 animate-pulse';
-          } else if (lower.includes('use') || lower.includes('assigned')) {
-            badgeCls = 'bg-blue-50 text-blue-700 border-blue-200/80';
-            dotCls = 'bg-blue-500';
-          } else if (lower.includes('service') || lower.includes('maintenance') || lower.includes('repair')) {
-            badgeCls = 'bg-amber-50 text-amber-800 border-amber-200/80';
-            dotCls = 'bg-amber-500';
-          } else if (lower.includes('damaged') || lower.includes('broken')) {
-            badgeCls = 'bg-rose-50 text-rose-700 border-rose-200/80';
-            dotCls = 'bg-rose-500';
-          } else if (lower.includes('removed') || lower.includes('retired') || lower.includes('disposed')) {
-            badgeCls = 'bg-slate-100 text-slate-600 border-slate-200 line-through';
-            dotCls = 'bg-slate-400';
-          }
+          const tone = getStatusTone(name);
+          const badgeCls = getStatusBadgeClass(name);
+          const dotCls = getStatusDotClass(name) + (tone === 'stock' ? ' ring-2 ring-emerald-200 animate-pulse' : '');
 
           return `<div class="flex items-center justify-center w-full">
             <span class="inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${badgeCls} border tracking-wide shadow-2xs">
@@ -1087,19 +1141,19 @@ export class AssetListComponent implements OnInit, OnDestroy {
           return `
             <div class="flex items-center gap-1 h-full">
               <button class="action-print-btn p-1.5 hover:bg-emerald-50 text-slate-400 hover:text-emerald-600 rounded-lg transition-all cursor-pointer"
-                      title="Print Asset Label">
+                      title="Print Asset Label" aria-label="Print asset label">
                 <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg>
               </button>
               ${permissions?.canManageAssets ? `
               <button class="action-edit-btn p-1.5 hover:bg-indigo-50 text-slate-400 hover:text-primary rounded-lg transition-all cursor-pointer"
-                      title="Edit">
+                      title="Edit" aria-label="Edit asset">
                 <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
               </button>
-              <button class="action-clone-btn p-1.5 hover:bg-indigo-50 text-slate-400 hover:text-indigo-500 rounded-lg transition-all cursor-pointer" title="Duplicate">
+              <button class="action-clone-btn p-1.5 hover:bg-indigo-50 text-slate-400 hover:text-indigo-500 rounded-lg transition-all cursor-pointer" title="Duplicate" aria-label="Duplicate asset">
                 <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
               </button>` : ''}
               ${permissions?.canDeleteAssets ? `
-              <button class="action-delete-btn p-1.5 hover:bg-rose-50 text-slate-400 hover:text-rose-500 rounded-lg transition-all cursor-pointer" title="Delete">
+              <button class="action-delete-btn p-1.5 hover:bg-rose-50 text-slate-400 hover:text-rose-500 rounded-lg transition-all cursor-pointer" title="Delete" aria-label="Delete asset">
                 <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
               </button>` : ''}
             </div>
@@ -1183,6 +1237,12 @@ export class AssetListComponent implements OnInit, OnDestroy {
 
     const searchSub = this.searchSubject.pipe(debounceTime(300), distinctUntilChanged()).subscribe(searchTerm => {
       this.currentSearchTerm = searchTerm;
+      if (this.skipNextSearchLoad) {
+        this.skipNextSearchLoad = false;
+        this.lastSearchLoadTerm = '';
+        this.saveTableState();
+        return;
+      }
       const params: any = { ...this.currentFilters, search: searchTerm.trim() };
       const loadParams: any = {};
       Object.keys(params).forEach(key => { if (params[key]) loadParams[key] = params[key]; });
