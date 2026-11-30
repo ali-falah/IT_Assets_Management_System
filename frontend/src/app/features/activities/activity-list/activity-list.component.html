@@ -3,19 +3,6 @@
   <!-- Projected Header Actions for Desktop Layout -->
   <ng-template appPageHeaderActions>
     <div class="flex items-center gap-2">
-      <!-- Compact Global Search (hidden at top, reveals on scroll down) -->
-      <div class="relative min-h-0 hidden lg:block transition-all duration-300 ease-out overflow-hidden"
-        [class.max-h-0]="!showHeaderSearch"
-        [class.opacity-0]="!showHeaderSearch"
-        [class.-translate-y-2]="!showHeaderSearch"
-        [class.max-h-10]="showHeaderSearch"
-        [class.opacity-100]="showHeaderSearch"
-        [class.translate-y-0]="showHeaderSearch">
-        <lucide-icon name="search" [size]="13" class="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none mr-2"></lucide-icon>
-        <input type="text" [(ngModel)]="searchTerm" (ngModelChange)="onSearchChange()"
-          placeholder="Search..."
-          class="w-40 pl-8 pr-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
-      </div>
       <!-- View Mode Toggle -->
       <div class="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200">
         <button (click)="setViewMode('timeline')"
@@ -50,7 +37,7 @@
   <!-- ==================================================== -->
   <!-- MOBILE STREAM HEADER & QUICK CONTROLS (Mobile Only)   -->
   <!-- ==================================================== -->
-  <div class="flex flex-col gap-2 md:hidden">
+  <div class="flex flex-col gap-2 md:hidden shrink-0">
     
     <!-- Top Bar: Title + Count Badge + Action Icons -->
     <div class="flex items-center justify-between px-0.5">
@@ -155,12 +142,12 @@
           class="px-1.5 py-0.2 rounded-full text-[10px] font-bold">{{ stats.assignmentEventsCount }}</span>
       </button>
 
-      <!-- Updates -->
+      <!-- Changes -->
       <button (click)="setQuickMobileFilter('updates')"
         [ngClass]="selectedCategory === 'updates' && selectedDateRange === 'all' ? 'bg-amber-600 text-white font-semibold shadow-xs' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'"
         class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs shrink-0 transition-all active:scale-95">
         <lucide-icon name="pencil" [size]="11"></lucide-icon>
-        <span>Updates</span>
+        <span>Changes</span>
       </button>
 
       <!-- Users -->
@@ -183,14 +170,14 @@
   </div>
 
   <!-- Sticky Filter & Search Container (Clean Full-Width, No Overflow - Desktop Only) -->
-  <div class="hidden md:block sticky top-0 z-30 pt-1 pb-2 bg-background/95 backdrop-blur-md transition-all w-full">
+  <div class="hidden md:block shrink-0 sticky top-0 z-30 pt-1 pb-2 bg-background/95 backdrop-blur-md transition-all w-full">
     
     <div class="bg-white rounded-xl p-2.5 border border-slate-200/90 shadow-sm hover:shadow-md transition-all duration-200 space-y-2">
       <!-- Top Row: Compact Inline Metrics Strip on Left + Date Range Selectors on Right -->
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2">
         <div class="flex items-center gap-4 text-[11px] text-slate-600 flex-wrap">
           <span class="inline-flex items-center gap-1.5"><lucide-icon name="activity" [size]="12" class="text-indigo-500"></lucide-icon><span class="font-bold text-slate-800">{{ stats.totalCount | number }}</span> Total</span>
-          <span class="inline-flex items-center gap-1.5"><lucide-icon name="laptop" [size]="12" class="text-blue-500"></lucide-icon><span class="font-bold text-slate-800">{{ stats.assetEventsCount | number }}</span> Asset Ops</span>
+          <span class="inline-flex items-center gap-1.5"><lucide-icon name="laptop" [size]="12" class="text-blue-500"></lucide-icon><span class="font-bold text-slate-800">{{ stats.assetEventsCount | number }}</span> Asset events</span>
           <span class="inline-flex items-center gap-1.5"><lucide-icon name="arrow-up-right" [size]="12" class="text-emerald-500"></lucide-icon><span class="font-bold text-slate-800">{{ stats.assignmentEventsCount | number }}</span> Assignments</span>
           <span class="inline-flex items-center gap-1.5"><lucide-icon name="clock" [size]="12" class="text-amber-500"></lucide-icon><span class="font-bold text-slate-800">{{ stats.last24hCount | number }}</span> Past 24h</span>
         </div>
@@ -272,7 +259,7 @@
           [ngClass]="selectedCategory === 'updates' ? 'bg-amber-600 text-white font-semibold shadow-xs' : 'bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900'"
           class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs transition-all shrink-0 hover:shadow-2xs active:scale-95">
           <lucide-icon name="pencil" [size]="12"></lucide-icon>
-          <span>Field Diffs</span>
+          <span>Changes</span>
         </button>
 
         <button (click)="setCategory('users')"
@@ -292,13 +279,13 @@
     </div>
 
   </div>
+  </div>
 
   <!-- Content Container with Permanently Docked Bottom Pagination -->
   <div class="bg-white rounded-xl shadow-xs border border-slate-200 overflow-hidden flex flex-col flex-1 min-h-0 mt-2">
 
     <!-- Scrollable Activities List Area -->
-    <div class="flex-1 min-h-0 overflow-y-auto" (scroll)="onListScroll($event)">
-      <div #topSentinel class="h-1 w-full"></div>
+    <div class="flex-1 min-h-0 overflow-y-auto">
 
       <!-- Loading State -->
       <div *ngIf="loading" class="flex flex-col items-center justify-center py-16 space-y-3">
@@ -338,7 +325,7 @@
       <div *ngFor="let group of timelineGroups; trackBy: trackByGroup" class="p-3 sm:p-4 space-y-2.5">
         
         <!-- Timeline Group Header Badge -->
-        <div class="flex items-center gap-2.5">
+        <div class="sticky top-0 z-10 -mx-3 -mt-3 flex items-center gap-2.5 bg-white/95 px-3 pt-3 pb-1 backdrop-blur-sm sm:-mx-4 sm:-mt-4 sm:px-4 sm:pt-4">
           <span [ngClass]="group.badgeClass"
             class="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider border">
             {{ group.title }}
@@ -350,7 +337,7 @@
         <!-- Timeline Items in Group -->
         <div class="space-y-2 pl-0.5 sm:pl-2">
           <ng-container *ngFor="let activity of group.items; trackBy: trackByActivity">
-            <!-- Desktop Timeline Card (Unchanged) -->
+            <!-- Desktop Timeline Card -->
             <div class="hidden md:block p-3 py-2.5 bg-slate-50/50 hover:bg-slate-50 border border-slate-100 rounded-xl transition-all group">
               <div class="flex items-start gap-2.5">
                 
@@ -415,8 +402,8 @@
                     </div>
                   </div>
 
-                  <!-- Message Description -->
-                  <p class="text-xs text-slate-700 font-normal leading-relaxed">{{ activity.message }}</p>
+                  <!-- Message Description (hidden when the diff block already explains the change) -->
+                  <p *ngIf="!activity.diffList?.length" class="text-xs text-slate-700 font-normal leading-relaxed">{{ activity.message }}</p>
 
                   <!-- Detailed Attribute Metadata Chips -->
                   <div class="flex flex-wrap items-center gap-1.5 mt-1.5 text-xs">
@@ -439,7 +426,7 @@
                     <span *ngIf="activity.ownerName"
                       class="inline-flex items-center gap-1 bg-white text-slate-700 px-2 py-0.5 rounded-md border border-slate-200 shadow-2xs text-[11px] font-medium">
                       <lucide-icon name="user" [size]="11" class="text-slate-400"></lucide-icon>
-                      <span>Assignee:</span>
+                      <span>{{ activity.action === 'asset_assigned' || activity.action === 'asset_returned' ? 'Assignee' : 'Current assignee' }}:</span>
                       <span *ngIf="activity.ownerName === 'Stock'" class="font-bold text-emerald-700">Stock</span>
                       <button type="button" *ngIf="activity.ownerName !== 'Stock'" 
                         data-user-hover="true"
@@ -453,9 +440,9 @@
 
                     <!-- Performed By / Actor Attribution -->
                     <span *ngIf="activity.actorName"
-                      class="inline-flex items-center gap-1 bg-slate-100/70 text-slate-600 px-2 py-0.5 rounded-md border border-slate-200/60 text-[11px] font-medium">
-                      <lucide-icon name="shield-check" [size]="11" class="text-slate-500"></lucide-icon>
-                      By: <span class="font-semibold text-slate-800">{{ activity.actorName }}</span>
+                      class="inline-flex items-center gap-1 text-[10px] text-slate-500 font-medium">
+                      <lucide-icon name="shield-check" [size]="11" class="text-slate-400"></lucide-icon>
+                      By <span class="font-semibold text-slate-700">{{ activity.actorName }}</span>
                     </span>
 
                     <!-- (View Asset button removed) -->
@@ -468,7 +455,7 @@
                       <span>Modified Fields</span>
                     </div>
                     <div class="flex flex-wrap gap-1.5">
-                      <div *ngFor="let diff of activity.diffList; trackBy: trackByDiff"
+                      <div *ngFor="let diff of (expandedDiffIds[activity.id] ? activity.diffList : activity.diffList.slice(0, 2)); trackBy: trackByDiff"
                         class="inline-flex items-center gap-1 bg-slate-50 border border-slate-200 text-[11px] px-2 py-0.5 rounded-md">
                         <span class="font-semibold text-slate-600">{{ diff.field }}:</span>
                         <span class="line-through text-rose-500 font-medium text-[10px]">{{ diff.from }}</span>
@@ -485,6 +472,11 @@
                           {{ diff.to }}
                         </span>
                       </div>
+                      <button *ngIf="activity.diffList.length > 2" type="button"
+                        (click)="toggleDiffGroup(activity.id, $event)"
+                        class="inline-flex items-center bg-white border border-slate-200 text-slate-500 hover:text-indigo-600 hover:border-indigo-200 px-2 py-0.5 rounded-md text-[10px] font-semibold transition-colors cursor-pointer">
+                        {{ expandedDiffIds[activity.id] ? 'Show less' : '+' + (activity.diffList.length - 2) + ' more' }}
+                      </button>
                     </div>
                   </div>
 
@@ -576,18 +568,18 @@
     <!-- ========================================== -->
     <!-- VIEW MODE 2: AUDIT TABLE VIEW (Compact)   -->
     <!-- ========================================== -->
-    <div *ngIf="!loading && filteredActivities.length > 0 && viewMode === 'table'" class="overflow-x-auto">
+    <div *ngIf="!loading && filteredActivities.length > 0 && viewMode === 'table'" class="h-full overflow-auto">
       <table class="w-full text-left text-xs text-slate-600 border-collapse">
-        <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider font-semibold text-[10px]">
+        <thead class="sticky top-0 z-10 bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider font-semibold text-[10px] shadow-[0_1px_0_0_#e2e8f0]">
           <tr>
             <th class="py-2.5 px-3">Date & Time</th>
             <th class="py-2.5 px-3">Action</th>
             <th class="py-2.5 px-3">Entity</th>
-            <th class="py-2.5 px-3">Serial No.</th>
-            <th class="py-2.5 px-3">Assignee / Target</th>
-            <th class="py-2.5 px-3">Performed By</th>
+            <th class="py-2.5 px-3 hidden lg:table-cell">Serial No.</th>
+            <th class="py-2.5 px-3 hidden lg:table-cell">Assignee / Target</th>
+            <th class="py-2.5 px-3 hidden xl:table-cell">Performed By</th>
             <th class="py-2.5 px-3">Changes & Details</th>
-            <th class="py-2.5 px-3 text-right">Action</th>
+            <th class="py-2.5 px-3 text-right">Open</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-slate-100">
@@ -635,7 +627,7 @@
             </td>
 
             <!-- Serial Number -->
-            <td class="py-2 px-3 whitespace-nowrap font-mono text-slate-800">
+            <td class="py-2 px-3 whitespace-nowrap font-mono text-slate-800 hidden lg:table-cell">
               <div *ngIf="activity.assetSerialNumber" class="inline-flex items-center gap-1">
                 <span class="bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 text-[10px] font-bold">
                   {{ activity.assetSerialNumber }}
@@ -652,7 +644,7 @@
             </td>
 
             <!-- Assignee / Target -->
-            <td class="py-2 px-3 whitespace-nowrap text-[11px]">
+            <td class="py-2 px-3 whitespace-nowrap text-[11px] hidden lg:table-cell">
               <span *ngIf="activity.isUserEvent" class="text-slate-300">-</span>
               <span *ngIf="!activity.isUserEvent && activity.ownerName === 'Stock'"
                 class="text-emerald-600 font-bold bg-emerald-50 px-1.5 py-0.2 rounded text-[10px] uppercase">
@@ -670,7 +662,7 @@
             </td>
 
             <!-- Performed By -->
-            <td class="py-2 px-3 whitespace-nowrap text-[11px]">
+            <td class="py-2 px-3 whitespace-nowrap text-[11px] hidden xl:table-cell">
               <span class="text-slate-700 font-medium">{{ activity.actorName || 'System Admin' }}</span>
             </td>
 

@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { AfterViewInit, Component, ElementRef, HostListener, inject, NgZone, OnInit, ViewChild } from '@angular/core';
+import { Component, inject, NgZone, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { LucideAngularModule } from 'lucide-angular';
@@ -65,9 +65,7 @@ export interface TimelineGroup {
   // Default change detection: Angular automatically picks up all state changes
   // from zone events (clicks, timeouts, HTTP). No markForCheck()/detectChanges() needed.
 })
-export class ActivityListComponent implements OnInit, AfterViewInit {
-  @ViewChild('topSentinel') topSentinel?: ElementRef<HTMLElement>;
-  private headerSearchObserver?: IntersectionObserver;
+export class ActivityListComponent implements OnInit {
   private pageHeaderService = inject(PageHeaderService);
   private activityLogService = inject(ActivityLogService);
   private assignmentService = inject(AssignmentService);
@@ -100,6 +98,7 @@ export class ActivityListComponent implements OnInit, AfterViewInit {
 
   // ─── Copy Serial UX State ─────────────────────────────────────────────────
   copiedSerialMap: { [serial: string]: boolean } = {};
+  expandedDiffIds: { [activityId: string]: boolean } = {};
   private copyTimeouts: { [serial: string]: any } = {};
 
   // ─── Memoized derived data (updated only when inputs change) ─────────────
@@ -123,7 +122,10 @@ export class ActivityListComponent implements OnInit, AfterViewInit {
       } else if (this.selectedCategory === 'users') {
         list = list.filter(a => a.action.startsWith('user_'));
       } else if (this.selectedCategory === 'updates') {
-        list = list.filter(a => a.action === 'asset_updated' || a.action === 'user_updated' || a.action === 'asset_bulk_updated');
+        list = list.filter(a =>
+          (a.action === 'asset_updated' || a.action === 'user_updated' || a.action === 'asset_bulk_updated') &&
+          !!a.diffList?.length
+        );
       } else if (this.selectedCategory === 'deletions') {
         list = list.filter(a => a.action.endsWith('_deleted'));
       }
@@ -182,30 +184,36 @@ export class ActivityListComponent implements OnInit, AfterViewInit {
   }
 
   private buildTimelineGroups(list: UnifiedActivity[]): TimelineGroup[] {
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const yesterday = today - 24 * 60 * 60 * 1000;
-    const thisWeek = today - 6 * 24 * 60 * 60 * 1000;
-
-    const todayItems: UnifiedActivity[] = [];
-    const yesterdayItems: UnifiedActivity[] = [];
-    const weekItems: UnifiedActivity[] = [];
-    const olderItems: UnifiedActivity[] = [];
+    const groupsByDay = new Map<string, { date: Date; items: UnifiedActivity[] }>();
 
     list.forEach(item => {
-      const t = item.date.getTime();
-      if (t >= today) todayItems.push(item);
-      else if (t >= yesterday) yesterdayItems.push(item);
-      else if (t >= thisWeek) weekItems.push(item);
-      else olderItems.push(item);
+      const date = new Date(item.date.getFullYear(), item.date.getMonth(), item.date.getDate());
+      const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+      const group = groupsByDay.get(key);
+      if (group) {
+        group.items.push(item);
+      } else {
+        groupsByDay.set(key, { date, items: [item] });
+      }
     });
 
-    const groups: TimelineGroup[] = [];
-    if (todayItems.length) groups.push({ title: 'Today', badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200', items: todayItems });
-    if (yesterdayItems.length) groups.push({ title: 'Yesterday', badgeClass: 'bg-sky-50 text-sky-700 border-sky-200', items: yesterdayItems });
-    if (weekItems.length) groups.push({ title: 'This Week', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200', items: weekItems });
-    if (olderItems.length) groups.push({ title: 'Earlier History', badgeClass: 'bg-slate-100 text-slate-700 border-slate-200', items: olderItems });
-    return groups;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    return Array.from(groupsByDay.values()).map(({ date, items }) => {
+      const dayDiff = Math.round((today.getTime() - date.getTime()) / 86400000);
+      if (dayDiff === 0) {
+        return { title: 'Today', badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200', items };
+      }
+      if (dayDiff === 1) {
+        return { title: 'Yesterday', badgeClass: 'bg-sky-50 text-sky-700 border-sky-200', items };
+      }
+      return {
+        title: date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }),
+        badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+        items,
+      };
+    });
   }
 
   copySerial(serial?: string, event?: Event) {
@@ -387,7 +395,6 @@ export class ActivityListComponent implements OnInit, AfterViewInit {
 
   // Search & Filter state
   searchTerm = '';
-  showHeaderSearch = false;
   selectedCategory: 'all' | 'assets' | 'assignments' | 'users' | 'updates' | 'deletions' = 'all';
   selectedDateRange: 'all' | 'today' | 'week' | 'month' | 'custom' = 'all';
   customStartDate = '';
@@ -577,33 +584,6 @@ export class ActivityListComponent implements OnInit, AfterViewInit {
     this.updateDerivedData();
   }
 
-  onListScroll(event: Event): void {
-    const target = event.target as HTMLElement | null;
-    const scrollTop = target ? target.scrollTop : (window.scrollY || document.documentElement.scrollTop || 0);
-    this.showHeaderSearch = scrollTop > 10;
-  }
-
-  @HostListener('window:scroll')
-  onWindowScroll(): void {
-    const scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
-    this.showHeaderSearch = scrollTop > 10;
-  }
-
-  ngAfterViewInit(): void {
-    const el = this.topSentinel?.nativeElement;
-    if (!el || typeof IntersectionObserver === 'undefined') return;
-    this.headerSearchObserver = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        this.ngZone.run(() => {
-          this.showHeaderSearch = !entry.isIntersecting;
-        });
-      },
-      { threshold: 0 }
-    );
-    this.headerSearchObserver.observe(el);
-  }
-
   onCustomDateChange(): void {
     this.currentPage = 1;
     this.updateDerivedData();
@@ -621,6 +601,11 @@ export class ActivityListComponent implements OnInit, AfterViewInit {
 
   trackByGroup(index: number, group: TimelineGroup): string {
     return group.title;
+  }
+
+  toggleDiffGroup(activityId: string, event?: Event): void {
+    if (event) event.stopPropagation();
+    this.expandedDiffIds[activityId] = !this.expandedDiffIds[activityId];
   }
 
   loadActivities() {
