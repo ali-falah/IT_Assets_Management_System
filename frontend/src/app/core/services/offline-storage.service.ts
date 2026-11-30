@@ -59,6 +59,21 @@ export class OfflineStorageService {
     return this.db!;
   }
 
+  async clearAll(): Promise<void> {
+    this.cache.clear();
+    const db = this.db;
+    this.db = null;
+    db?.close();
+
+    if (typeof indexedDB === 'undefined') return;
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.deleteDatabase(this.DB_NAME);
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(new Error('Offline database is still in use'));
+    });
+  }
+
   /**
    * Generic method to save an item to a store
    */

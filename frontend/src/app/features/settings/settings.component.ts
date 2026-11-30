@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, inject, OnInit } from '@angular/cor
 import { RouterModule } from '@angular/router';
 import { LucideAngularModule } from 'lucide-angular';
 import { PlatformService } from '../../core/services/platform.service';
+import { PermissionsService } from '../../core/services/permissions.service';
 import { PageHeaderService } from '../../core/services/page-header.service';
 import { ServerConfigDialogComponent } from './server-config/server-config-dialog.component';
 
@@ -15,6 +16,7 @@ import { ServerConfigDialogComponent } from './server-config/server-config-dialo
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SettingsComponent implements OnInit {
+  readonly permissions = inject(PermissionsService);
   private pageHeaderService = inject(PageHeaderService);
   /** Exposed to template for `*ngIf` guard — web always gets false. */
   readonly isMobile: boolean;

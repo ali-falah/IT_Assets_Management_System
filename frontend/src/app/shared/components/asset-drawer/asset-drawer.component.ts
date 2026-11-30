@@ -4,17 +4,22 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
 import { LucideAngularModule } from 'lucide-angular';
 import { ToastrService } from 'ngx-toastr';
-import { Subscription } from 'rxjs';
+import { Observable, Subscription } from 'rxjs';
 import { Asset, AssetService } from '../../../core/services/asset.service';
+import { Assignment, AssignmentService } from '../../../core/services/assignment.service';
+import { DIRECT_LAPTOP_TRANSFER_MESSAGE, isDamagedStatus, isDirectLaptopTransfer, isLaptopAssignmentFromStock, isLaptopCategory, isRemovedStatus, isStockStatus } from '../../../core/utils/asset-rules';
 import { Location, MasterDataService, Status } from '../../../core/services/master-data.service';
 import { User, UserService } from '../../../core/services/user.service';
+import { PermissionsService } from '../../../core/services/permissions.service';
 import { ConfirmationModalComponent } from '../confirmation-modal/confirmation-modal.component';
 import { AssetLabelModalComponent } from '../asset-label-modal/asset-label-modal.component';
+import { AssetAttachmentsComponent } from '../asset-attachments/asset-attachments.component';
+import { AuthenticatedAssetImageComponent } from '../authenticated-asset-image/authenticated-asset-image.component';
 
 @Component({
   selector: 'app-asset-drawer',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, ConfirmationModalComponent, AssetLabelModalComponent],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, ConfirmationModalComponent, AssetLabelModalComponent, AssetAttachmentsComponent, AuthenticatedAssetImageComponent],
   templateUrl: './asset-drawer.component.html',
   styleUrls: ['./asset-drawer.component.css']
 })
@@ -26,11 +31,13 @@ export class AssetDrawerComponent implements OnInit, OnChanges, OnDestroy {
   @Output() openUserDetail = new EventEmitter<string>();
 
   private assetService = inject(AssetService);
+  private assignmentService = inject(AssignmentService);
   private cdr = inject(ChangeDetectorRef);
   private masterDataService = inject(MasterDataService);
   private userService = inject(UserService);
   private toastr = inject(ToastrService);
   private router = inject(Router);
+  readonly permissions = inject(PermissionsService);
 
   private assetSub?: Subscription;
   private openTimestamp = 0;
@@ -56,7 +63,10 @@ export class AssetDrawerComponent implements OnInit, OnChanges, OnDestroy {
   assignConfirmMessage = '';
   confirmButtonText = 'Confirm Assignment';
 
-  // Double laptop check
+  activeTab: 'details' | 'history' = 'details';
+  assignments: Assignment[] = [];
+
+  // Stock laptop duplicate warning (direct transfers are blocked by shared rule).
   showLaptopWarningModal = false;
   laptopWarningMessage = '';
   pendingAssignUserId = '';
@@ -107,6 +117,8 @@ export class AssetDrawerComponent implements OnInit, OnChanges, OnDestroy {
       this.isAssigning = false;
       this.selectedNewUserId = '';
       this.userFilterQuery = '';
+      this.activeTab = 'details';
+      this.assignments = [];
       this.loadAsset();
       this.cdr.markForCheck();
     }
@@ -149,6 +161,8 @@ export class AssetDrawerComponent implements OnInit, OnChanges, OnDestroy {
     this.assetSub = this.assetService.getAsset(this.assetId).subscribe({
       next: (data: any) => {
         this.asset = (data && data.data) ? data.data : data;
+        this.assignments = this.asset?.assignments || [];
+        this.loadAssignments();
         this.loading = false;
         this.cdr.markForCheck();
       },
@@ -180,6 +194,19 @@ export class AssetDrawerComponent implements OnInit, OnChanges, OnDestroy {
         this.toastr.error('Failed to load asset details');
         this.loading = false;
         this.cdr.markForCheck();
+      }
+    });
+  }
+
+  private loadAssignments(): void {
+    if (!this.assetId) return;
+    this.assignmentService.getAssignments(this.assetId).subscribe({
+      next: assignments => {
+        this.assignments = assignments;
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        // Keep the assignments embedded in the asset response when offline.
       }
     });
   }
@@ -222,27 +249,15 @@ export class AssetDrawerComponent implements OnInit, OnChanges, OnDestroy {
   // Status Helpers
   isAvailableStock(): boolean {
     if (this.asset?.assignedUserId) return false;
-    const slug = (this.asset?.status?.slug || '').toLowerCase();
-    const name = (this.asset?.status?.name || '').toLowerCase();
-    return slug === 'available' || name.includes('stock') || name.includes('available');
-  }
-
-  isOutOfService(): boolean {
-    const slug = (this.asset?.status?.slug || '').toLowerCase();
-    const name = (this.asset?.status?.name || '').toLowerCase();
-    return slug === 'maintenance' || name.includes('service') || name.includes('maintenance') || name.includes('repair');
+    return isStockStatus(this.asset?.status);
   }
 
   isDamaged(): boolean {
-    const slug = (this.asset?.status?.slug || '').toLowerCase();
-    const name = (this.asset?.status?.name || '').toLowerCase();
-    return slug === 'damaged' || name.includes('damaged') || name.includes('broken');
+    return isDamagedStatus(this.asset?.status);
   }
 
   isRemoved(): boolean {
-    const slug = (this.asset?.status?.slug || '').toLowerCase();
-    const name = (this.asset?.status?.name || '').toLowerCase();
-    return slug === 'removed' || name.includes('removed') || name.includes('retired') || name.includes('disposed');
+    return isRemovedStatus(this.asset?.status);
   }
 
   getStatusBadgeClass(statusName?: string): string {
@@ -287,7 +302,7 @@ export class AssetDrawerComponent implements OnInit, OnChanges, OnDestroy {
 
   // Quick Status Change from Drawer
   onStatusChange(newStatusId: string): void {
-    if (!this.asset?.id || !newStatusId || newStatusId === this.asset.statusId) return;
+    if (!this.permissions.canManageAssets || !this.asset?.id || !newStatusId || newStatusId === this.asset.statusId) return;
     this.actionLoading = true;
 
     this.assetService.updateAsset(this.asset.id, { statusId: newStatusId }).subscribe({
@@ -307,8 +322,8 @@ export class AssetDrawerComponent implements OnInit, OnChanges, OnDestroy {
 
   // 1-Click Move to Stock (Available)
   moveToStock(): void {
-    if (!this.asset?.id) return;
-    const availableStatus = this.statuses.find(s => s.slug === 'available' || s.name.toLowerCase().includes('stock')) || this.statuses[0];
+    if (!this.permissions.canManageAssets || !this.asset?.id) return;
+    const availableStatus = this.statuses.find(status => isStockStatus(status));
     if (!availableStatus) return;
 
     this.actionLoading = true;
@@ -332,15 +347,14 @@ export class AssetDrawerComponent implements OnInit, OnChanges, OnDestroy {
 
   // Quick Action: Return to Stock
   confirmReturnToStock(): void {
-    if (!this.asset?.id) return;
+    if (!this.permissions.canManageAssets || !this.asset?.id) return;
     this.actionLoading = true;
+    const activeAssignment = this.assignments.find(assignment => !assignment.returnedAt);
+    const request: Observable<any> = activeAssignment
+      ? this.assignmentService.updateAssignment(activeAssignment.id, { returnedAt: new Date().toISOString() })
+      : this.assetService.updateAsset(this.asset.id, { assignedUserId: null });
 
-    const availableStatus = this.statuses.find(s => s.slug === 'available' || s.name.toLowerCase().includes('stock')) || this.statuses[0];
-
-    this.assetService.updateAsset(this.asset.id, {
-      assignedUserId: null,
-      statusId: availableStatus?.id
-    }).subscribe({
+    request.subscribe({
       next: () => {
         this.toastr.success(`Asset "${this.asset.name}" returned to stock`);
         this.actionLoading = false;
@@ -348,8 +362,8 @@ export class AssetDrawerComponent implements OnInit, OnChanges, OnDestroy {
         this.loadAsset();
         this.updated.emit();
       },
-      error: () => {
-        this.toastr.error('Failed to return asset to stock');
+      error: (error: any) => {
+        this.toastr.error(error?.error?.message || 'Failed to return asset to stock');
         this.actionLoading = false;
       }
     });
@@ -357,6 +371,7 @@ export class AssetDrawerComponent implements OnInit, OnChanges, OnDestroy {
 
   // Inline Quick Assign Handlers
   openInlineAssign(): void {
+    if (!this.permissions.canManageAssets) return;
     this.selectedNewUserId = '';
     this.userFilterQuery = '';
     this.isAssigning = true;
@@ -375,23 +390,19 @@ export class AssetDrawerComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   submitInlineAssignment(): void {
-    if (!this.asset?.id || !this.selectedNewUserId) return;
-    const catName = (this.asset.category?.name || '').toLowerCase();
-    const isLaptop = catName === 'laptop' || catName === 'laptops' || catName.includes('laptop');
-    const selectedUser = this.users.find(u => u.id === this.selectedNewUserId);
+    if (!this.permissions.canManageAssets || !this.asset?.id || !this.selectedNewUserId) return;
+    if (isDirectLaptopTransfer(this.asset, this.selectedNewUserId)) {
+      this.toastr.error(DIRECT_LAPTOP_TRANSFER_MESSAGE, 'Transfer Blocked', { timeOut: 6000 });
+      return;
+    }
 
-    // Double laptop check
-    if (isLaptop && this.selectedNewUserId) {
+    const selectedUser = this.users.find(u => u.id === this.selectedNewUserId);
+    if (isLaptopAssignmentFromStock(this.asset, this.selectedNewUserId)) {
       this.actionLoading = true;
       this.assetService.getAssets({ assignedUserId: this.selectedNewUserId }).subscribe({
         next: (res: any) => {
           this.actionLoading = false;
-          const existingLaptop = res.data.find((a: any) =>
-            a.id !== this.asset.id &&
-            (a.category?.name?.toLowerCase() === 'laptop' ||
-              a.category?.name?.toLowerCase() === 'laptops' ||
-              a.category?.name?.toLowerCase().includes('laptop'))
-          );
+          const existingLaptop = res.data.find((asset: any) => asset.id !== this.asset!.id && isLaptopCategory(asset.category?.name));
           if (existingLaptop) {
             this.pendingAssignUserId = this.selectedNewUserId;
             this.laptopWarningMessage = `${selectedUser?.name || 'This employee'} already has a laptop assigned (Serial: ${existingLaptop.serialNumber || 'N/A'}). Do you want to proceed?`;
@@ -399,10 +410,12 @@ export class AssetDrawerComponent implements OnInit, OnChanges, OnDestroy {
           } else {
             this.promptAssignConfirm(selectedUser);
           }
+          this.cdr.markForCheck();
         },
         error: () => {
           this.actionLoading = false;
           this.promptAssignConfirm(selectedUser);
+          this.cdr.markForCheck();
         }
       });
       return;
@@ -413,19 +426,21 @@ export class AssetDrawerComponent implements OnInit, OnChanges, OnDestroy {
 
   private promptAssignConfirm(selectedUser?: User): void {
     const isTransfer = !!this.asset?.assignedUserId;
+    const isLaptop = isLaptopCategory(this.asset?.category?.name);
     if (isTransfer) {
-      this.assignConfirmTitle = 'Confirm Asset Transfer';
-      this.assignConfirmMessage = `Are you sure you want to transfer <strong>${this.asset.name}</strong> from <strong>${this.asset.assignedUser?.name || 'Current User'}</strong> to <strong>${selectedUser?.name || 'selected employee'}</strong>?`;
+      this.assignConfirmTitle = isLaptop ? 'Confirm Laptop Transfer' : 'Confirm Asset Transfer';
+      this.assignConfirmMessage = `Are you sure you want to transfer "${this.asset.name}" from "${this.asset.assignedUser?.name || 'Current User'}" to "${selectedUser?.name || 'selected employee'}"?`;
       this.confirmButtonText = 'Transfer Asset';
     } else {
-      this.assignConfirmTitle = 'Confirm Asset Assignment';
-      this.assignConfirmMessage = `Are you sure you want to assign <strong>${this.asset.name}</strong> to <strong>${selectedUser?.name || 'selected employee'}</strong>?`;
+      this.assignConfirmTitle = isLaptop ? 'Confirm Laptop Assignment' : 'Confirm Asset Assignment';
+      this.assignConfirmMessage = `Are you sure you want to assign "${this.asset.name}" to "${selectedUser?.name || 'selected employee'}"?`;
       this.confirmButtonText = 'Assign Asset';
     }
     this.showAssignConfirmModal = true;
   }
 
   confirmAssignmentAction(): void {
+    if (!this.permissions.canManageAssets) return;
     this.showAssignConfirmModal = false;
     if (this.selectedNewUserId) {
       this.executeAssignUser(this.selectedNewUserId);
@@ -433,6 +448,7 @@ export class AssetDrawerComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   confirmLaptopOverride(): void {
+    if (!this.permissions.canManageAssets) return;
     this.showLaptopWarningModal = false;
     if (this.pendingAssignUserId) {
       const selectedUser = this.users.find(u => u.id === this.pendingAssignUserId);
@@ -442,14 +458,14 @@ export class AssetDrawerComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   private executeAssignUser(userId: string): void {
+    if (!this.permissions.canManageAssets || !this.asset?.id) return;
     this.actionLoading = true;
-
-    const assignedStatus = this.statuses.find(s => s.slug === 'assigned' || s.name.toLowerCase().includes('use')) || this.statuses[0];
     const targetUser = this.users.find(u => u.id === userId);
 
-    this.assetService.updateAsset(this.asset.id, {
-      assignedUserId: userId,
-      statusId: assignedStatus?.id
+    this.assignmentService.createAssignment({
+      assetId: this.asset.id,
+      userId,
+      assignedAt: new Date().toISOString()
     }).subscribe({
       next: () => {
         this.toastr.success(`Asset assigned to ${targetUser?.name || 'User'}`);
@@ -478,7 +494,7 @@ export class AssetDrawerComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   navigateToEdit(): void {
-    if (this.asset?.id) {
+    if (this.permissions.canManageAssets && this.asset?.id) {
       this.close.emit();
       this.router.navigate(['/assets', this.asset.id, 'edit']);
     }

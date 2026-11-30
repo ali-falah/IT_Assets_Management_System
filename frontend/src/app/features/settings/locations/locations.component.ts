@@ -10,6 +10,7 @@ import { PageHeaderActionsDirective } from '../../../shared/directives/page-head
 import { ConfirmationModalComponent } from '../../../shared/components/confirmation-modal/confirmation-modal.component';
 import { DataTableComponent, TableColumn } from '../../../shared/components/data-table/data-table.component';
 import { DialogComponent } from '../../../shared/components/dialog/dialog.component';
+import { PermissionsService } from '../../../core/services/permissions.service';
 
 @Component({
   selector: 'app-locations',
@@ -29,6 +30,7 @@ import { DialogComponent } from '../../../shared/components/dialog/dialog.compon
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LocationsComponent implements OnInit {
+  readonly permissions = inject(PermissionsService);
   private pageHeaderService = inject(PageHeaderService);
   private masterDataService = inject(MasterDataService);
   private toastr = inject(ToastrService);
@@ -80,6 +82,7 @@ export class LocationsComponent implements OnInit {
   }
 
   startAddLocation() {
+    if (!this.permissions.canManageSettings) return;
     this.selectedLocation = null;
     this.locationName = '';
     this.locationAddress = '';
@@ -89,6 +92,7 @@ export class LocationsComponent implements OnInit {
   }
 
   startEditLocation(loc: Location) {
+    if (!this.permissions.canManageSettings) return;
     this.selectedLocation = loc;
     this.locationName = loc.name || '';
     this.locationAddress = loc.address || '';
@@ -108,7 +112,7 @@ export class LocationsComponent implements OnInit {
   }
 
   saveLocation() {
-    if (!this.locationName.trim() || this.savingLocation) return;
+    if (!this.permissions.canManageSettings || !this.locationName.trim() || this.savingLocation) return;
     this.savingLocation = true;
     this.cdr.markForCheck();
 
@@ -151,6 +155,7 @@ export class LocationsComponent implements OnInit {
   }
 
   deleteLocation(loc: Location) {
+    if (!this.permissions.canDeleteSettings) return;
     this.locationToDelete = loc;
     this.showConfirmDelete = true;
     this.cdr.markForCheck();
@@ -165,7 +170,7 @@ export class LocationsComponent implements OnInit {
   }
 
   executeDelete() {
-    if (!this.locationToDelete) return;
+    if (!this.permissions.canDeleteSettings || !this.locationToDelete) return;
     
     this.masterDataService.deleteLocation(this.locationToDelete.id).subscribe({
       next: () => {

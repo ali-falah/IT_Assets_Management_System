@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseArrayPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { AssetsService } from './assets.service';
@@ -16,7 +16,7 @@ export class AssetsController {
   @Roles('admin', 'technician')
   @Post('import')
   @ApiOperation({ summary: 'Bulk import assets' })
-  async import(@Body() importData: AssetImportDto[]) {
+  async import(@Body(new ParseArrayPipe({ items: AssetImportDto })) importData: AssetImportDto[]) {
     return this.assetsService.bulkImport(importData);
   }
 
@@ -52,6 +52,12 @@ export class AssetsController {
   @ApiQuery({ name: 'since', required: false })
   syncDelta(@Query('since') since?: string) {
     return this.assetsService.findUpdatedSince(since);
+  }
+
+  @Get('serial/:serialNumber')
+  @ApiOperation({ summary: 'Get an asset by serial number' })
+  findBySerial(@Param('serialNumber') serialNumber: string) {
+    return this.assetsService.findBySerial(serialNumber);
   }
 
   @Get(':id')

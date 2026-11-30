@@ -1,9 +1,9 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, EventEmitter, Output, inject } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, EventEmitter, Output, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule } from 'lucide-angular';
 import { ToastrService } from 'ngx-toastr';
-import * as XLSX from 'xlsx';
+import { ExcelFileService } from '../../../core/services/excel-file.service';
 import { UserService } from '../../../core/services/user.service';
 
 @Component({
@@ -47,7 +47,7 @@ import { UserService } from '../../../core/services/user.service';
               <input 
                 type="file" 
                 (change)="onFileChange($event)" 
-                accept=".xlsx, .xls"
+                accept=".xlsx"
                 class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
               >
               <div class="border-2 border-dashed border-slate-200 rounded-xl p-6 text-center group-hover:border-primary group-hover:bg-indigo-50/30 transition-all">
@@ -125,6 +125,8 @@ import { UserService } from '../../../core/services/user.service';
 export class UserImportComponent {
   private userService = inject(UserService);
   private toastr = inject(ToastrService);
+  private excelFiles = inject(ExcelFileService);
+  private cdr = inject(ChangeDetectorRef);
 
   @Output() close = new EventEmitter<void>();
   @Output() imported = new EventEmitter<void>();
@@ -133,28 +135,29 @@ export class UserImportComponent {
   parsedNames: string[] = [];
   importing = false;
 
-  onFileChange(event: any) {
-    const file = event.target.files[0];
+  async onFileChange(event: any) {
+    const file: File | undefined = event.target.files?.[0];
+    event.target.value = '';
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (e: any) => {
-      const data = new Uint8Array(e.target.result);
-      const workbook = XLSX.read(data, { type: 'array' });
-      const firstSheetName = workbook.SheetNames[0];
-      const worksheet = workbook.Sheets[firstSheetName];
-      
-      const jsonData = XLSX.utils.sheet_to_json(worksheet) as any[];
-      
-      const namesFromExcel = jsonData
-        .map(row => row.Name || row.name || row.Employee || row.employee || row['Full Name'])
-        .filter(n => !!n && typeof n === 'string' && n.trim() !== '')
-        .map(n => n.trim());
-
+    try {
+      const rows = await this.excelFiles.readRows(file);
+      const headers = (rows[0] || []).map(header => String(header || '').trim().toLowerCase());
+      const nameIndex = headers.findIndex(header => ['name', 'employee', 'full name'].includes(header));
+      if (nameIndex < 0) {
+        this.toastr.error('The Excel file must contain a "Name", "Employee", or "Full Name" column.');
+        return;
+      }
+      const namesFromExcel = rows.slice(1)
+        .map(row => row[nameIndex])
+        .filter(name => typeof name === 'string' && name.trim() !== '')
+        .map(name => name.trim());
       this.addNames(namesFromExcel);
-      event.target.value = ''; // Reset file input
-    };
-    reader.readAsArrayBuffer(file);
+      this.cdr.markForCheck();
+    } catch {
+      this.toastr.error('Failed to read the Excel file. Please use a valid .xlsx template.');
+      this.cdr.markForCheck();
+    }
   }
 
   onTextChange() {
@@ -208,12 +211,9 @@ export class UserImportComponent {
     });
   }
 
-  downloadTemplate() {
+  async downloadTemplate() {
     const data = [['Name'], ['Ali Algburi'], ['Ruqaya'], ['Mohamed Alaa']];
-    const ws = XLSX.utils.aoa_to_sheet(data);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Employees');
-    XLSX.writeFile(wb, 'Employee_Import_Template.xlsx');
+    await this.excelFiles.downloadTemplate(data, 'Employee_Import_Template.xlsx', 'Employees');
   }
 
   onClose() {

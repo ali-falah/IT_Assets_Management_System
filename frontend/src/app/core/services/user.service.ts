@@ -60,7 +60,7 @@ export class UserService {
   }
 
   createUser(data: any): Observable<any> {
-    return this.http.post(`${environment.apiUrl}/auth/register`, data).pipe(
+    return this.http.post(`${environment.apiUrl}/users`, data).pipe(
       tap(() => this.invalidateUsersCache())
     );
   }

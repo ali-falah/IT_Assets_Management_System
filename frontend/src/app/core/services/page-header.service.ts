@@ -13,6 +13,7 @@ export interface PageHeaderConfig {
 })
 export class PageHeaderService {
   private router = inject(Router);
+  private currentPath = this.pathOf(this.router.url);
 
   title = signal<string>('');
   subtitle = signal<string | null>(null);
@@ -22,9 +23,17 @@ export class PageHeaderService {
   constructor() {
     this.router.events.pipe(
       filter(event => event instanceof NavigationStart)
-    ).subscribe(() => {
-      this.clear();
+    ).subscribe((event: NavigationStart) => {
+      const nextPath = this.pathOf(event.url);
+      if (nextPath !== this.currentPath) {
+        this.currentPath = nextPath;
+        this.clear();
+      }
     });
+  }
+
+  private pathOf(url: string): string {
+    return (url || '').split('?')[0].split('#')[0];
   }
 
   setHeader(config: PageHeaderConfig) {

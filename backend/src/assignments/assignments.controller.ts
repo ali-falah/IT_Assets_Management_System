@@ -21,8 +21,9 @@ export class AssignmentsController {
   @Get()
   @ApiOperation({ summary: 'Get all assignments' })
   @ApiQuery({ name: 'assetId', required: false })
-  findAll(@Query('assetId') assetId?: string) {
-    return this.assignmentsService.findAll(assetId);
+  @ApiQuery({ name: 'limit', required: false })
+  findAll(@Query('assetId') assetId?: string, @Query('limit') limit?: string) {
+    return this.assignmentsService.findAll(assetId, Number(limit));
   }
 
   @Get(':id')

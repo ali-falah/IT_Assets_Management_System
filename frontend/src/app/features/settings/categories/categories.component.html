@@ -38,7 +38,7 @@
       </div>
 
       <!-- Add Category Button in Header -->
-      <button (click)="startAddCategory()" class="bg-primary hover:bg-indigo-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-2xs shadow-indigo-200 active:scale-95 cursor-pointer shrink-0">
+      <button *ngIf="permissions.canManageSettings" (click)="startAddCategory()" class="bg-primary hover:bg-indigo-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-2xs shadow-indigo-200 active:scale-95 cursor-pointer shrink-0">
         <lucide-icon name="plus" [size]="14"></lucide-icon>
         <span>Add Category</span>
       </button>
@@ -59,7 +59,7 @@
         class="pl-10 pr-4 py-2 border border-slate-200 rounded-xl text-sm bg-white hover:border-slate-300 focus:ring-4 focus:ring-primary/10 focus:border-primary outline-none w-full transition-all duration-200 shadow-sm"
       >
     </div>
-    <button (click)="startAddCategory()" class="bg-primary hover:bg-indigo-600 text-white px-4 py-2 rounded-xl text-sm font-bold transition-all flex items-center justify-center shadow-md active:scale-95 cursor-pointer shrink-0">
+    <button *ngIf="permissions.canManageSettings" (click)="startAddCategory()" class="bg-primary hover:bg-indigo-600 text-white px-4 py-2 rounded-xl text-sm font-bold transition-all flex items-center justify-center shadow-md active:scale-95 cursor-pointer shrink-0">
       <lucide-icon name="plus" [size]="18" class="mr-1.5"></lucide-icon> Add New Category
     </button>
   </div>
@@ -69,13 +69,13 @@
     [data]="filteredCategories" 
     [columns]="columns" 
     [loading]="loading"
-    [actionsTemplate]="actionsTemplate">
+    [actionsTemplate]="permissions.canManageSettings || permissions.canDeleteSettings ? actionsTemplate : undefined">
   </app-data-table>
 </div>
 
 <!-- Category Dialog (Using shared reusable DialogComponent) -->
 <app-dialog
-  *ngIf="showCategoryModal"
+  *ngIf="showCategoryModal && permissions.canManageSettings"
   [title]="selectedCategory ? 'Edit Category' : 'New Category'"
   icon="tags"
   iconClass="text-indigo-600"
@@ -140,10 +140,10 @@
 
 <ng-template #actionsTemplate let-cat>
   <div class="flex justify-end space-x-1">
-    <button (click)="startEditCategory(cat)" class="p-2 text-slate-400 hover:text-primary hover:bg-primary/5 rounded-lg transition-colors">
+    <button *ngIf="permissions.canManageSettings" (click)="startEditCategory(cat)" class="p-2 text-slate-400 hover:text-primary hover:bg-primary/5 rounded-lg transition-colors">
       <lucide-icon name="pencil" [size]="18"></lucide-icon>
     </button>
-    <button (click)="deleteCategory(cat)" class="p-2 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-colors">
+    <button *ngIf="permissions.canDeleteSettings" (click)="deleteCategory(cat)" class="p-2 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-colors">
       <lucide-icon name="trash-2" [size]="18"></lucide-icon>
     </button>
   </div>
@@ -151,7 +151,7 @@
 
 <!-- Shared Reusable Confirmation Modal -->
 <app-confirmation-modal
-  [show]="showConfirmDelete"
+  [show]="showConfirmDelete && permissions.canDeleteSettings"
   title="Delete Category?"
   [message]="'Are you sure you want to delete ' + categoryToDelete?.name + '? This action is permanent and might affect assets assigned to this category.'"
   confirmText="Delete Category"

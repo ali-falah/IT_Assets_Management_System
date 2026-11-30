@@ -17,6 +17,7 @@ export interface Asset {
   assignedUserId?: string | null;
   imageUrl?: string;
   notes?: string;
+  attachments?: any[];
   category?: any;
   location?: any;
   assignedUser?: any;

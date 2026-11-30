@@ -6,13 +6,16 @@ import { AgGridModule, ICellEditorAngularComp, ICellRendererAngularComp } from '
 import { ColDef, GridApi, GridReadyEvent, ICellRendererParams } from 'ag-grid-community';
 import { LucideAngularModule } from 'lucide-angular';
 import { ToastrService } from 'ngx-toastr';
-import { Subject, Subscription, combineLatest, forkJoin } from 'rxjs';
+import { Observable, Subject, Subscription, combineLatest, forkJoin } from 'rxjs';
 import { debounceTime, distinctUntilChanged, take } from 'rxjs/operators';
 import { Asset, AssetService } from '../../../core/services/asset.service';
+import { AssignmentService } from '../../../core/services/assignment.service';
+import { escapeHtml } from '../../../core/utils/escape-html';
+import { DIRECT_LAPTOP_TRANSFER_MESSAGE, isDirectLaptopTransfer, isLaptopAssignmentFromStock, isLaptopCategory } from '../../../core/utils/asset-rules';
 import { Location, MasterDataService, Status } from '../../../core/services/master-data.service';
 import { User, UserService } from '../../../core/services/user.service';
+import { PermissionsService } from '../../../core/services/permissions.service';
 import { ConfirmationModalComponent } from '../../../shared/components/confirmation-modal/confirmation-modal.component';
-import { SkeletonLoaderComponent } from '../../../shared/components/skeleton-loader/skeleton-loader.component';
 import { ExcelExportService } from '../../../shared/services/excel-export.service';
 import { AssetImportComponent } from '../asset-import/asset-import.component';
 import { UserDetailDialogComponent } from '../../users/user-detail-dialog/user-detail-dialog.component';
@@ -29,11 +32,12 @@ import { UserHoverCardComponent } from '../../../shared/components/user-hover-ca
              [title]="params.data.category.name">
           <lucide-icon [name]="params.data.category.icon || 'laptop'" [size]="14"></lucide-icon>
         </div>
-        <a [routerLink]="['/assets', params?.data?.id, 'edit']"
+        <a *ngIf="permissions.canManageAssets" [routerLink]="['/assets', params?.data?.id, 'edit']"
            class="text-slate-800 hover:text-primary hover:underline font-bold transition-all truncate text-left cursor-pointer outline-none"
            title="Edit Asset">
           {{ params.value }}
         </a>
+        <span *ngIf="!permissions.canManageAssets" class="text-slate-800 font-bold truncate">{{ params.value }}</span>
       </div>
       <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
         <button 
@@ -62,6 +66,7 @@ export class AssetNameRenderer implements ICellRendererAngularComp {
   private copyTimeout: any;
   private toastr = inject(ToastrService);
   private cdr = inject(ChangeDetectorRef);
+  readonly permissions = inject(PermissionsService);
 
   agInit(params: ICellRendererParams): void { this.params = params; }
   refresh(params: ICellRendererParams): boolean { this.params = params; return true; }
@@ -126,12 +131,13 @@ export class AssetNameRenderer implements ICellRendererAngularComp {
         title="View User Details">
         {{ params.value }}
       </button>
-      <span class="opacity-0 group-hover/assign:opacity-100 text-[10px] text-slate-400 transition-opacity ml-auto">double-click to edit</span>
+      <span *ngIf="permissions.canManageAssets" class="opacity-0 group-hover/assign:opacity-100 text-[10px] text-slate-400 transition-opacity ml-auto">double-click to edit</span>
     </div>
   `
 })
 export class AssignedUserRenderer implements ICellRendererAngularComp {
   params: any;
+  readonly permissions = inject(PermissionsService);
 
   agInit(params: ICellRendererParams): void { this.params = params; }
   refresh(params: ICellRendererParams): boolean { this.params = params; return true; }
@@ -285,7 +291,7 @@ import { AssetLabelModalComponent } from '../../../shared/components/asset-label
 @Component({
   selector: 'app-asset-list',
   standalone: true,
-  imports: [CommonModule, RouterModule, LucideAngularModule, AgGridModule, FormsModule, AssetImportComponent, SkeletonLoaderComponent, ConfirmationModalComponent, SearchableCellEditorComponent, UserDetailDialogComponent, AssetDrawerComponent, UserHoverCardComponent, PageHeaderActionsDirective, AssetLabelModalComponent],
+  imports: [CommonModule, RouterModule, LucideAngularModule, AgGridModule, FormsModule, AssetImportComponent, ConfirmationModalComponent, SearchableCellEditorComponent, UserDetailDialogComponent, AssetDrawerComponent, UserHoverCardComponent, PageHeaderActionsDirective, AssetLabelModalComponent],
   templateUrl: './asset-list.component.html',
   styleUrls: ['./asset-list.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -306,6 +312,7 @@ export class AssetListComponent implements OnInit, OnDestroy {
   }
   private pageHeaderService = inject(PageHeaderService);
   private assetService = inject(AssetService);
+  private assignmentService = inject(AssignmentService);
   private excelExportService = inject(ExcelExportService);
   private router = inject(Router);
   private route = inject(ActivatedRoute);
@@ -314,6 +321,7 @@ export class AssetListComponent implements OnInit, OnDestroy {
   private userService = inject(UserService);
   private ngZone = inject(NgZone);
   private cdr = inject(ChangeDetectorRef);
+  readonly permissions = inject(PermissionsService);
   private subs: Subscription[] = [];
   private assetsSub?: Subscription;
 
@@ -343,8 +351,8 @@ export class AssetListComponent implements OnInit, OnDestroy {
   deleteType: 'single' | 'bulk' = 'single';
   assetToDelete: Asset | null = null;
   showLaptopWarningModal = false;
-  pendingAssignment: { assetId: string; userId: string | null; userName: string } | null = null;
-  laptopWarningMessage = 'This employee already has a laptop assigned. Do you want to proceed?';
+  pendingAssignment: { assetId: string; userId: string; userName: string } | null = null;
+  laptopWarningMessage = '';
   showUserDetailDialog = false;
   selectedUserIdForDialog: string | null = null;
 
@@ -657,6 +665,7 @@ export class AssetListComponent implements OnInit, OnDestroy {
 
   /** Desktop Actions column: show confirmation modal */
   confirmDeleteSingle(asset: Asset) {
+    if (!this.permissions.canDeleteAssets) return;
     this.assetToDelete = asset;
     this.deleteType = 'single';
     this.showConfirmDelete = true;
@@ -665,6 +674,7 @@ export class AssetListComponent implements OnInit, OnDestroy {
 
   /** Mobile card: optimistic remove + 6s undo toast */
   deleteSingleWithUndo(asset: Asset) {
+    if (!this.permissions.canDeleteAssets) return;
     // Optimistically remove
     const idx = this.assets.findIndex(a => a.id === asset.id);
     if (idx > -1) this.assets = this.assets.filter(a => a.id !== asset.id);
@@ -674,8 +684,8 @@ export class AssetListComponent implements OnInit, OnDestroy {
     // Custom undo toast via innerHTML
     const toastRef = this.toastr.warning(
       `<div class="flex items-center justify-between gap-3">
-        <span>Asset <strong>${asset.name}</strong> deleted.</span>
-        <button id="undo-btn-${asset.id}"
+        <span>Asset <strong>${escapeHtml(asset.name)}</strong> deleted.</span>
+        <button id="undo-btn-${escapeHtml(asset.id)}"
           style="background:#4f46e5;color:#fff;border:none;padding:4px 10px;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;">
           Undo
         </button>
@@ -729,7 +739,7 @@ export class AssetListComponent implements OnInit, OnDestroy {
   }
 
   confirmDeleteBulk() {
-    if (this.selectedCount === 0) return;
+    if (!this.permissions.canDeleteAssets || this.selectedCount === 0) return;
     this.deleteType = 'bulk';
     this.showConfirmDelete = true;
     this.cdr.detectChanges();
@@ -743,6 +753,7 @@ export class AssetListComponent implements OnInit, OnDestroy {
   }
 
   executeDelete(force: boolean = false) {
+    if (!this.permissions.canDeleteAssets) return;
     if (this.deleteType === 'single' && this.assetToDelete) {
       this.assetService.deleteAsset(this.assetToDelete.id, force).subscribe({
         next: () => {
@@ -829,6 +840,7 @@ export class AssetListComponent implements OnInit, OnDestroy {
 
   // ── Clone Asset ────────────────────────────────────────────────────
   cloneAsset(asset: Asset) {
+    if (!this.permissions.canManageAssets) return;
     this.router.navigate(['/assets/new'], {
       state: {
         cloneData: {
@@ -845,6 +857,7 @@ export class AssetListComponent implements OnInit, OnDestroy {
 
   // ── Inline Status Edit (mobile card) ──────────────────────────────
   onMobileStatusChange(asset: Asset, newStatusId: string) {
+    if (!this.permissions.canManageAssets || asset.assignedUserId) return;
     const originalStatusId = asset.statusId;
     asset.statusId = newStatusId;
     const newStatus = this.statuses.find(s => s.id === newStatusId);
@@ -876,7 +889,7 @@ export class AssetListComponent implements OnInit, OnDestroy {
           if (!params.value) return '-';
           return `
             <div class="flex items-center justify-between group">
-              <span class="truncate font-mono text-xs">${params.value}</span>
+              <span class="truncate font-mono text-xs">${escapeHtml(params.value)}</span>
               <button class="copy-btn opacity-0 group-hover:opacity-100 p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-primary transition-all ml-2 flex items-center justify-center cursor-pointer" title="Copy">
                 <svg class="copy-icon" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
                 <svg class="check-icon hidden text-emerald-600" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
@@ -919,7 +932,7 @@ export class AssetListComponent implements OnInit, OnDestroy {
         flex: 1,
         headerClass: 'ag-header-center',
         cellClass: 'flex items-center justify-center text-center',
-        editable: (params: any) => !params.data?.assignedUserId,
+        editable: (params: any) => this.permissions.canManageAssets && !params.data?.assignedUserId,
         cellEditor: 'agSelectCellEditor',
         cellEditorParams: { values: this.statuses.map(s => s.name) },
         cellRenderer: (params: any) => {
@@ -948,7 +961,7 @@ export class AssetListComponent implements OnInit, OnDestroy {
           return `<div class="flex items-center justify-center w-full">
             <span class="inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${badgeCls} border tracking-wide shadow-2xs">
               <span class="inline-block w-1.5 h-1.5 rounded-full ${dotCls} mr-1.5"></span>
-              <span>${name}</span>
+              <span>${escapeHtml(name)}</span>
             </span>
           </div>`;
         },
@@ -971,7 +984,7 @@ export class AssetListComponent implements OnInit, OnDestroy {
         field: 'location.name',
         headerName: 'Location',
         flex: 1.5,
-        editable: true,
+        editable: this.permissions.canManageAssets,
         cellEditor: SearchableCellEditorComponent,
         cellEditorParams: () => ({ values: this.locations.map(l => l.name) }),
         valueSetter: (params: any) => {
@@ -984,8 +997,8 @@ export class AssetListComponent implements OnInit, OnDestroy {
         cellRenderer: (params: any) => {
           const name = params.value || '-';
           return `<div class="flex items-center gap-1.5 group/loc">
-            <span>${name}</span>
-            <span class="opacity-0 group-hover/loc:opacity-100 text-[10px] text-slate-400 transition-opacity">click to edit</span>
+            <span>${escapeHtml(name)}</span>
+            ${this.permissions.canManageAssets ? '<span class="opacity-0 group-hover/loc:opacity-100 text-[10px] text-slate-400 transition-opacity">click to edit</span>' : ''}
           </div>`;
         },
         onCellValueChanged: (params: any) => {
@@ -1008,7 +1021,7 @@ export class AssetListComponent implements OnInit, OnDestroy {
         field: 'assignedUser.name',
         headerName: 'Assigned To',
         flex: 2.5,
-        editable: true,
+        editable: this.permissions.canManageAssets,
         cellEditor: SearchableCellEditorComponent,
         cellEditorParams: () => ({ values: ['Unassigned', ...this.users.map(u => u.name)] }),
         cellRenderer: AssignedUserRenderer,
@@ -1020,13 +1033,10 @@ export class AssetListComponent implements OnInit, OnDestroy {
           return true;
         },
         onCellValueChanged: (params: any) => {
+          if (!this.permissions.canManageAssets) return;
           this.ngZone.run(() => {
             const newUserName = params.newValue;
-            const oldUserName = params.oldValue || 'Unassigned';
-            if (newUserName === oldUserName) return;
-
-            const catName = params.data.category?.name?.toLowerCase() || '';
-            const isLaptop = catName === 'laptop' || catName === 'laptops' || catName.includes('laptop');
+            if (newUserName === (params.oldValue || 'Unassigned')) return;
 
             let newUserId: string | null = null;
             if (newUserName && newUserName !== 'Unassigned') {
@@ -1038,69 +1048,29 @@ export class AssetListComponent implements OnInit, OnDestroy {
               }
               newUserId = foundUser.id;
             }
-
-            // Case A: Block direct transfer of an in-use laptop
-            if (isLaptop && oldUserName !== 'Unassigned' && newUserName !== 'Unassigned' && newUserId) {
-              this.assetService.getAssets({ assignedUserId: newUserId }).subscribe({
-                next: (res: any) => {
-                  const existingLaptop = res.data.find((a: any) =>
-                    a.id !== params.data.id &&
-                    (a.category?.name?.toLowerCase() === 'laptop' ||
-                      a.category?.name?.toLowerCase() === 'laptops' ||
-                      a.category?.name?.toLowerCase().includes('laptop'))
-                  );
-                  if (existingLaptop) {
-                    this.toastr.error(
-                      `This laptop is currently assigned to ${oldUserName} and must be returned to stock before transferring. Additionally, ${newUserName} already has a laptop assigned with serial ${existingLaptop.serialNumber || 'N/A'}.`,
-                      'Transfer Blocked',
-                      { timeOut: 8000 }
-                    );
-                  } else {
-                    this.toastr.error(
-                      `This laptop is currently assigned to ${oldUserName} and must be returned to stock before transferring.`,
-                      'Transfer Blocked',
-                      { timeOut: 6000 }
-                    );
-                  }
-                  this.loadAssets(this.currentFilters);
-                },
-                error: () => {
-                  this.toastr.error(`This laptop is currently assigned to ${oldUserName} and must be returned to stock before transferring.`);
-                  this.loadAssets(this.currentFilters);
-                }
-              });
+            if (isDirectLaptopTransfer(params.data, newUserId)) {
+              this.toastr.error(DIRECT_LAPTOP_TRANSFER_MESSAGE, 'Transfer Blocked', { timeOut: 6000 });
+              this.loadAssets(this.currentFilters);
               return;
             }
-
-            // Case B: Normal assignment flow (laptop is in stock / unassigned)
-            if (isLaptop && newUserId) {
+            if (isLaptopAssignmentFromStock(params.data, newUserId)) {
               this.assetService.getAssets({ assignedUserId: newUserId }).subscribe({
                 next: (res: any) => {
-                  const existingLaptop = res.data.find((a: any) =>
-                    a.id !== params.data.id &&
-                    (a.category?.name?.toLowerCase() === 'laptop' ||
-                      a.category?.name?.toLowerCase() === 'laptops' ||
-                      a.category?.name?.toLowerCase().includes('laptop'))
-                  );
-                  if (existingLaptop) {
-                    this.pendingAssignment = {
-                      assetId: params.data.id,
-                      userId: newUserId,
-                      userName: newUserName
-                    };
+                  const existingLaptop = res.data.find((asset: any) => asset.id !== params.data.id && isLaptopCategory(asset.category?.name));
+                  if (existingLaptop && newUserId) {
+                    this.pendingAssignment = { assetId: params.data.id, userId: newUserId, userName: newUserName };
                     this.laptopWarningMessage = `This employee already has a laptop assigned (Serial: ${existingLaptop.serialNumber || 'N/A'}). Do you want to proceed?`;
                     this.showLaptopWarningModal = true;
+                    this.cdr.markForCheck();
                   } else {
                     this.executeAssetAssignment(params.data.id, newUserId);
                   }
                 },
-                error: () => {
-                  this.executeAssetAssignment(params.data.id, newUserId);
-                }
+                error: () => this.executeAssetAssignment(params.data.id, newUserId)
               });
-            } else {
-              this.executeAssetAssignment(params.data.id, newUserId);
+              return;
             }
+            this.executeAssetAssignment(params.data.id, newUserId);
           });
         }
       },
@@ -1113,30 +1083,33 @@ export class AssetListComponent implements OnInit, OnDestroy {
         suppressMovable: true,
         pinned: 'right' as const,
         cellRenderer: (params: any) => {
+          const permissions = params.context?.componentParent?.permissions;
           return `
             <div class="flex items-center gap-1 h-full">
               <button class="action-print-btn p-1.5 hover:bg-emerald-50 text-slate-400 hover:text-emerald-600 rounded-lg transition-all cursor-pointer"
                       title="Print Asset Label">
                 <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg>
               </button>
+              ${permissions?.canManageAssets ? `
               <button class="action-edit-btn p-1.5 hover:bg-indigo-50 text-slate-400 hover:text-primary rounded-lg transition-all cursor-pointer"
                       title="Edit">
                 <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
               </button>
               <button class="action-clone-btn p-1.5 hover:bg-indigo-50 text-slate-400 hover:text-indigo-500 rounded-lg transition-all cursor-pointer" title="Duplicate">
                 <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
-              </button>
+              </button>` : ''}
+              ${permissions?.canDeleteAssets ? `
               <button class="action-delete-btn p-1.5 hover:bg-rose-50 text-slate-400 hover:text-rose-500 rounded-lg transition-all cursor-pointer" title="Delete">
                 <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
-              </button>
+              </button>` : ''}
             </div>
           `;
         },
         onCellClicked: (params: any) => {
           const target = params.event?.target as HTMLElement;
           if (target?.closest('.action-print-btn')) this.openPrintLabel(params.data);
-          else if (target?.closest('.action-edit-btn')) this.router.navigate(['/assets', params.data.id, 'edit']);
-          else if (target?.closest('.action-delete-btn')) this.confirmDeleteSingle(params.data);
+          else if (target?.closest('.action-edit-btn') && this.permissions.canManageAssets) this.router.navigate(['/assets', params.data.id, 'edit']);
+          else if (target?.closest('.action-delete-btn') && this.permissions.canDeleteAssets) this.confirmDeleteSingle(params.data);
           else if (target?.closest('.action-clone-btn')) this.cloneAsset(params.data);
         }
       }
@@ -1248,20 +1221,25 @@ export class AssetListComponent implements OnInit, OnDestroy {
   }
 
   executeAssetAssignment(assetId: string, userId: string | null) {
-    this.assetService.updateAsset(assetId, { assignedUserId: userId }).subscribe({
-      next: (updatedAsset: any) => {
-        this.toastr.success(userId ? `Assigned to ${updatedAsset.assignedUser?.name}` : 'Asset unassigned');
-        this.updateLocalAsset(updatedAsset);
+    if (!this.permissions.canManageAssets) return;
+    const targetUser = this.users.find(user => user.id === userId);
+    const request: Observable<any> = userId
+      ? this.assignmentService.createAssignment({ assetId, userId, assignedAt: new Date().toISOString() })
+      : this.assetService.updateAsset(assetId, { assignedUserId: null });
+
+    request.subscribe({
+      next: () => {
+        this.toastr.success(userId ? `Assigned to ${targetUser?.name || 'User'}` : 'Asset unassigned');
+        this.loadAssets(this.currentFilters);
       },
-      error: () => {
-        this.toastr.error('Failed to update assignment');
+      error: (error: any) => {
+        this.toastr.error(error?.error?.message || 'Failed to update assignment');
         this.loadAssets(this.currentFilters);
       }
     });
   }
 
-
-  confirmLaptopAssignment() {
+  confirmLaptopAssignment(): void {
     this.showLaptopWarningModal = false;
     if (this.pendingAssignment) {
       this.executeAssetAssignment(this.pendingAssignment.assetId, this.pendingAssignment.userId);
@@ -1269,7 +1247,7 @@ export class AssetListComponent implements OnInit, OnDestroy {
     }
   }
 
-  cancelLaptopAssignment() {
+  cancelLaptopAssignment(): void {
     this.showLaptopWarningModal = false;
     this.pendingAssignment = null;
     this.toastr.info('Assignment cancelled');

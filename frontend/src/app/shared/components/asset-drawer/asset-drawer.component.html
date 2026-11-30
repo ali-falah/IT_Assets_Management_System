@@ -30,7 +30,7 @@
 
     <!-- Header Actions -->
     <div class="flex items-center gap-1.5 shrink-0">
-      <button (click)="navigateToEdit()" 
+      <button *ngIf="permissions.canManageAssets" (click)="navigateToEdit()"
         class="p-1.5 text-slate-500 hover:text-primary hover:bg-white rounded-lg border border-transparent hover:border-slate-200 transition-all"
         title="Full Edit">
         <lucide-icon name="edit-3" [size]="16"></lucide-icon>
@@ -86,9 +86,18 @@
       </span>
     </div>
 
+    <!-- Drawer Tabs -->
+    <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
+      <button type="button" (click)="activeTab = 'details'" [class.bg-white]="activeTab === 'details'" [class.text-primary]="activeTab === 'details'" [class.shadow-xs]="activeTab === 'details'"
+        class="flex-1 px-3 py-2 rounded-lg text-xs font-bold text-slate-500 transition-all">Details</button>
+      <button type="button" (click)="activeTab = 'history'" [class.bg-white]="activeTab === 'history'" [class.text-primary]="activeTab === 'history'" [class.shadow-xs]="activeTab === 'history'"
+        class="flex-1 px-3 py-2 rounded-lg text-xs font-bold text-slate-500 transition-all">Assignment History</button>
+    </div>
+
+    <ng-container *ngIf="activeTab === 'details'">
     <!-- Asset Photo Box (If available) -->
     <div *ngIf="asset.imageUrl" class="relative group rounded-xl overflow-hidden border border-slate-200 bg-slate-100 max-h-48 flex items-center justify-center">
-      <img [src]="asset.imageUrl" [alt]="asset.name" class="object-cover w-full h-44 group-hover:scale-105 transition-transform duration-300">
+      <app-authenticated-asset-image [src]="asset.imageUrl" [alt]="asset.name" imageClass="object-cover w-full h-44 group-hover:scale-105 transition-transform duration-300"></app-authenticated-asset-image>
     </div>
 
     <!-- ─── Dynamic Custody & Assignment Card ─── -->
@@ -105,9 +114,6 @@
         </span>
         <span *ngIf="isAvailableStock()" class="px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md text-[10px] font-bold uppercase tracking-wider">
           Available in Stock
-        </span>
-        <span *ngIf="isOutOfService()" class="px-2 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 rounded-md text-[10px] font-bold uppercase tracking-wider">
-          Out of Service
         </span>
         <span *ngIf="isDamaged()" class="px-2 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-md text-[10px] font-bold uppercase tracking-wider">
           Damaged
@@ -143,12 +149,12 @@
 
         <!-- Action Buttons for Assigned Asset -->
         <div class="flex items-center gap-2 pt-1">
-          <button (click)="showReturnConfirmModal = true" [disabled]="actionLoading"
+          <button *ngIf="permissions.canManageAssets" (click)="showReturnConfirmModal = true" [disabled]="actionLoading"
             class="flex-1 py-2 px-3 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all shadow-2xs active:scale-95 cursor-pointer">
             <lucide-icon name="arrow-down-left" [size]="14"></lucide-icon>
             <span>Return to Stock</span>
           </button>
-          <button (click)="openInlineAssign()" [disabled]="actionLoading"
+          <button *ngIf="permissions.canManageAssets" (click)="openInlineAssign()" [disabled]="actionLoading"
             class="flex-1 py-2 px-3 bg-indigo-50 hover:bg-indigo-100 text-primary border border-indigo-200 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all shadow-2xs active:scale-95 cursor-pointer">
             <lucide-icon name="arrow-right-left" [size]="14"></lucide-icon>
             <span>Transfer / Reassign</span>
@@ -159,30 +165,14 @@
       <!-- State 2: In Stock & Ready for Assignment -->
       <div *ngIf="isAvailableStock() && !isAssigning" class="space-y-3 pt-1">
         <p class="text-xs text-slate-500">This asset is in stock and ready to be issued to an employee.</p>
-        <button (click)="openInlineAssign()" [disabled]="actionLoading"
+        <button *ngIf="permissions.canManageAssets" (click)="openInlineAssign()" [disabled]="actionLoading"
           class="w-full py-2.5 px-3 bg-primary hover:bg-indigo-600 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all shadow-xs shadow-indigo-100 active:scale-95 cursor-pointer">
           <lucide-icon name="user-plus" [size]="14"></lucide-icon>
           <span>Assign to Employee</span>
         </button>
       </div>
 
-      <!-- State 3: Out of Service / In Maintenance -->
-      <div *ngIf="isOutOfService() && !asset.assignedUserId && !isAssigning" class="space-y-3 pt-1">
-        <div class="p-3 bg-amber-50 rounded-xl border border-amber-200 text-amber-900 text-xs">
-          <div class="flex items-center gap-2 font-bold mb-1">
-            <lucide-icon name="wrench" [size]="14" class="text-amber-700"></lucide-icon>
-            <span>Under Maintenance / Repair</span>
-          </div>
-          <p class="text-[11px] text-amber-700">This asset cannot be assigned while out of service. Move it back to Stock once repaired.</p>
-        </div>
-        <button (click)="moveToStock()" [disabled]="actionLoading"
-          class="w-full py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all shadow-xs active:scale-95 cursor-pointer">
-          <lucide-icon name="check" [size]="14"></lucide-icon>
-          <span>Mark as Ready / Move to Stock</span>
-        </button>
-      </div>
-
-      <!-- State 4: Damaged Asset -->
+      <!-- State 3: Damaged Asset -->
       <div *ngIf="isDamaged() && !asset.assignedUserId && !isAssigning" class="space-y-3 pt-1">
         <div class="p-3 bg-rose-50 rounded-xl border border-rose-200 text-rose-900 text-xs">
           <div class="flex items-center gap-2 font-bold mb-1">
@@ -191,21 +181,21 @@
           </div>
           <p class="text-[11px] text-rose-700">Inspect or service this equipment before returning it to active inventory.</p>
         </div>
-        <button (click)="moveToStock()" [disabled]="actionLoading"
+        <button *ngIf="permissions.canManageAssets" (click)="moveToStock()" [disabled]="actionLoading"
           class="w-full py-2 px-3 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all shadow-xs active:scale-95 cursor-pointer">
           <lucide-icon name="check" [size]="14"></lucide-icon>
           <span>Clear Damaged Status & Move to Stock</span>
         </button>
       </div>
 
-      <!-- State 5: Retired / Removed -->
+      <!-- State 4: Retired / Removed -->
       <div *ngIf="isRemoved() && !asset.assignedUserId && !isAssigning" class="p-3 bg-slate-100 rounded-xl border border-slate-200 text-slate-600 text-xs">
         <p class="font-bold text-slate-700">Decommissioned Asset</p>
         <p class="text-[11px] text-slate-500 mt-0.5">This asset has been retired or disposed from the active registry.</p>
       </div>
 
       <!-- ─── Inline Smooth Assignment Form (No Popup Clipping!) ─── -->
-      <div *ngIf="isAssigning" class="bg-indigo-50/70 p-3.5 rounded-xl border border-indigo-200 space-y-3 animate-in fade-in duration-150">
+      <div *ngIf="isAssigning && permissions.canManageAssets" class="bg-indigo-50/70 p-3.5 rounded-xl border border-indigo-200 space-y-3 animate-in fade-in duration-150">
         <div class="flex items-center justify-between">
           <span class="text-xs font-bold text-indigo-900 flex items-center gap-1.5">
             <lucide-icon name="user-plus" [size]="13" class="text-primary"></lucide-icon>
@@ -286,8 +276,16 @@
       </div>
     </div>
 
+    <app-asset-attachments [assetId]="asset.id"></app-asset-attachments>
+
+    </ng-container>
+
+    <ng-container *ngIf="activeTab === 'history'">
     <!-- Assignment History Timeline (If Available) -->
-    <div *ngIf="asset.assignments && asset.assignments.length > 0" 
+    <div *ngIf="assignments.length === 0" class="bg-white rounded-xl border border-slate-200/90 p-8 text-center text-xs text-slate-400">
+      No assignment history found.
+    </div>
+    <div *ngIf="assignments.length > 0"
          class="bg-white rounded-xl border border-slate-200/90 p-4 shadow-2xs space-y-3">
       <h3 class="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
         <lucide-icon name="history" [size]="14" class="text-primary"></lucide-icon>
@@ -295,7 +293,7 @@
       </h3>
 
       <div class="space-y-2.5 pl-2 border-l-2 border-slate-100 ml-2">
-        <div *ngFor="let h of asset.assignments" class="relative pl-3 text-xs">
+        <div *ngFor="let h of assignments" class="relative pl-3 text-xs">
           <!-- Timeline Indicator -->
           <span class="absolute -left-[19px] top-1 w-2.5 h-2.5 rounded-full border-2 border-white"
             [ngClass]="h.returnedAt ? 'bg-slate-300' : 'bg-primary ring-2 ring-indigo-100'"></span>
@@ -312,9 +310,11 @@
             {{ h.assignedAt | date:'mediumDate' }}
             <span *ngIf="h.returnedAt"> → {{ h.returnedAt | date:'mediumDate' }}</span>
           </p>
+          <p *ngIf="h.notes" class="text-[11px] text-slate-500 mt-1">{{ h.notes }}</p>
         </div>
       </div>
     </div>
+    </ng-container>
 
   </div>
 
@@ -325,7 +325,7 @@
       Close
     </button>
 
-    <button (click)="navigateToEdit()"
+    <button *ngIf="permissions.canManageAssets" (click)="navigateToEdit()"
       class="px-5 py-2 bg-primary hover:bg-indigo-600 text-white rounded-lg text-xs font-bold transition-all shadow-xs shadow-indigo-100 flex items-center gap-1.5 active:scale-95 cursor-pointer">
       <lucide-icon name="external-link" [size]="14"></lucide-icon>
       <span>Open Full Edit</span>
@@ -336,9 +336,9 @@
 
 <!-- Return to Stock Confirmation Modal -->
 <app-confirmation-modal
-  [show]="showReturnConfirmModal"
+  [show]="showReturnConfirmModal && permissions.canManageAssets"
   title="Return Asset to Stock"
-  [message]="'Are you sure you want to unassign <strong>' + (asset?.name || 'this asset') + '</strong> and return it to stock?'"
+  [message]="'Are you sure you want to unassign ' + (asset?.name || 'this asset') + ' and return it to stock?'"
   confirmText="Return to Stock"
   confirmButtonClass="bg-amber-600 hover:bg-amber-700 text-white"
   iconName="arrow-down-left"
@@ -350,7 +350,7 @@
 
 <!-- Assignment / Transfer Confirmation Modal -->
 <app-confirmation-modal
-  [show]="showAssignConfirmModal"
+  [show]="showAssignConfirmModal && permissions.canManageAssets"
   [title]="assignConfirmTitle"
   [message]="assignConfirmMessage"
   [confirmText]="confirmButtonText"
@@ -362,9 +362,9 @@
   (cancel)="showAssignConfirmModal = false">
 </app-confirmation-modal>
 
-<!-- Double Laptop Warning Modal -->
+<!-- Stock Laptop Assignment Warning -->
 <app-confirmation-modal
-  [show]="showLaptopWarningModal"
+  [show]="showLaptopWarningModal && permissions.canManageAssets"
   title="Laptop Already Assigned"
   [message]="laptopWarningMessage"
   confirmText="Proceed Anyway"

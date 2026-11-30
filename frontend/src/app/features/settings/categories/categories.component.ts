@@ -10,6 +10,7 @@ import { PageHeaderActionsDirective } from '../../../shared/directives/page-head
 import { ConfirmationModalComponent } from '../../../shared/components/confirmation-modal/confirmation-modal.component';
 import { DataTableComponent, TableColumn } from '../../../shared/components/data-table/data-table.component';
 import { DialogComponent } from '../../../shared/components/dialog/dialog.component';
+import { PermissionsService } from '../../../core/services/permissions.service';
 
 @Component({
   selector: 'app-categories',
@@ -29,6 +30,7 @@ import { DialogComponent } from '../../../shared/components/dialog/dialog.compon
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CategoriesComponent implements OnInit {
+  readonly permissions = inject(PermissionsService);
   private pageHeaderService = inject(PageHeaderService);
   private masterDataService = inject(MasterDataService);
   private toastr = inject(ToastrService);
@@ -110,6 +112,7 @@ export class CategoriesComponent implements OnInit {
   }
 
   startAddCategory() {
+    if (!this.permissions.canManageSettings) return;
     this.selectedCategory = null;
     this.categoryName = '';
     this.categoryDescription = '';
@@ -121,6 +124,7 @@ export class CategoriesComponent implements OnInit {
   }
 
   startEditCategory(cat: Category) {
+    if (!this.permissions.canManageSettings) return;
     this.selectedCategory = cat;
     this.categoryName = cat.name || '';
     this.categoryDescription = cat.description || '';
@@ -142,7 +146,7 @@ export class CategoriesComponent implements OnInit {
   }
 
   saveCategory() {
-    if (!this.categoryName.trim() || this.savingCategory) return;
+    if (!this.permissions.canManageSettings || !this.categoryName.trim() || this.savingCategory) return;
     this.savingCategory = true;
     this.cdr.markForCheck();
 
@@ -193,6 +197,7 @@ export class CategoriesComponent implements OnInit {
   }
 
   deleteCategory(cat: Category) {
+    if (!this.permissions.canDeleteSettings) return;
     this.categoryToDelete = cat;
     this.showConfirmDelete = true;
     this.cdr.markForCheck();
@@ -207,7 +212,7 @@ export class CategoriesComponent implements OnInit {
   }
 
   executeDelete() {
-    if (!this.categoryToDelete) return;
+    if (!this.permissions.canDeleteSettings || !this.categoryToDelete) return;
     
     this.masterDataService.deleteCategory(this.categoryToDelete.id).subscribe({
       next: () => {

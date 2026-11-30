@@ -14,7 +14,7 @@
 
   <!-- Projected Header Actions for Desktop Layout -->
   <ng-template appPageHeaderActions>
-    <button (click)="startAddStatus()" class="bg-primary hover:bg-indigo-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-2xs shadow-indigo-200 active:scale-95 cursor-pointer">
+    <button *ngIf="permissions.canManageSettings" (click)="startAddStatus()" class="bg-primary hover:bg-indigo-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-2xs shadow-indigo-200 active:scale-95 cursor-pointer">
       <lucide-icon name="plus" [size]="14"></lucide-icon>
       <span>New Status</span>
     </button>
@@ -23,7 +23,7 @@
   <div class="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden flex-1 flex flex-col">
     <div class="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
       <h2 class="text-lg font-semibold text-slate-800">Asset Statuses</h2>
-      <button (click)="startAddStatus()" class="md:hidden bg-primary hover:bg-indigo-600 text-white px-3 py-1.5 rounded-lg text-sm font-medium transition-colors flex items-center shadow-sm cursor-pointer">
+      <button *ngIf="permissions.canManageSettings" (click)="startAddStatus()" class="md:hidden bg-primary hover:bg-indigo-600 text-white px-3 py-1.5 rounded-lg text-sm font-medium transition-colors flex items-center shadow-sm cursor-pointer">
         <lucide-icon name="plus" [size]="16" class="mr-1"></lucide-icon> New Status
       </button>
     </div>
@@ -44,10 +44,10 @@
 
             <!-- Actions -->
             <div class="flex space-x-2 shrink-0 mt-3 sm:mt-0">
-              <button *ngIf="!status.isSystem" (click)="startEditStatus(status)" class="p-1.5 text-slate-400 hover:text-primary hover:bg-indigo-50 rounded transition-colors cursor-pointer" title="Edit">
+              <button *ngIf="permissions.canManageSettings && !status.isSystem" (click)="startEditStatus(status)" class="p-1.5 text-slate-400 hover:text-primary hover:bg-indigo-50 rounded transition-colors cursor-pointer" title="Edit">
                 <lucide-icon name="pencil" [size]="18"></lucide-icon>
               </button>
-              <button *ngIf="!status.isSystem" (click)="confirmDeleteStatus(status)" class="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded transition-colors cursor-pointer" title="Delete">
+              <button *ngIf="permissions.canDeleteSettings && !status.isSystem" (click)="confirmDeleteStatus(status)" class="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded transition-colors cursor-pointer" title="Delete">
                 <lucide-icon name="trash-2" [size]="18"></lucide-icon>
               </button>
               <div *ngIf="status.isSystem" class="w-[68px]"></div> <!-- Spacer to align buttons -->
@@ -68,7 +68,7 @@
 
 <!-- Status Dialog (Using shared reusable DialogComponent) -->
 <app-dialog
-  *ngIf="showStatusModal"
+  *ngIf="showStatusModal && permissions.canManageSettings"
   [title]="selectedStatus ? 'Edit Status' : 'New Status'"
   icon="circle-dot"
   iconClass="text-amber-600"
@@ -112,7 +112,7 @@
 
 <!-- Reusable Confirmation Modal -->
 <app-confirmation-modal
-  [show]="showConfirmDelete"
+  [show]="showConfirmDelete && permissions.canDeleteSettings"
   title="Delete Status?"
   [message]="'Are you sure you want to delete status \'' + statusToDelete?.name + '\'? This action is permanent and might affect assets assigned to this status.'"
   confirmText="Delete Status"

@@ -1,4 +1,5 @@
 import { Injectable, inject, NgZone } from '@angular/core';
+import { Store } from '@ngrx/store';
 import { catchError, forkJoin, of, take } from 'rxjs';
 import { AssetOfflineService } from './asset-offline.service';
 import { AssetService } from './asset.service';
@@ -13,6 +14,8 @@ import { PlatformService } from './platform.service';
 import { ServerConfigService } from './server-config.service';
 import { UserOfflineService } from './user-offline.service';
 import { UserService } from './user.service';
+import { AuthState } from '../store/auth/auth.reducer';
+import { isValidJwt } from '../utils/auth-token.util';
 
 @Injectable({
   providedIn: 'root'
@@ -27,6 +30,7 @@ export class DataSyncService {
   private serverConfig = inject(ServerConfigService);
   private platform = inject(PlatformService);
   private ngZone = inject(NgZone);
+  private token = inject(Store<{ auth: AuthState }>).selectSignal(state => state.auth.token);
 
   // Offline Repositories
   private assetOffline = inject(AssetOfflineService);
@@ -42,7 +46,7 @@ export class DataSyncService {
 
   constructor() {
     this.offlineManager.getOnlineStatus().subscribe(online => {
-      if (online) {
+      if (online && isValidJwt(this.token())) {
         this.syncAll({ immediate: false });
         this.offlineManager.recordSyncTime();
       }
@@ -59,7 +63,7 @@ export class DataSyncService {
   }
 
   syncAll(options?: { immediate?: boolean }) {
-    if (this.isSyncing) return;
+    if (!isValidJwt(this.token()) || this.isSyncing) return;
     const now = Date.now();
     if (now - this.lastSyncTime < this.SYNC_COOLDOWN) return;
 

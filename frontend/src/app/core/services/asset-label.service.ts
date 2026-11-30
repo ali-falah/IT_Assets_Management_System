@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import QRCode from 'qrcode';
 import JsBarcode from 'jsbarcode';
+import { escapeHtml } from '../utils/escape-html';
 
 export type LabelTemplate = 'standard' | 'compact' | 'qr';
 
@@ -74,11 +75,11 @@ export class AssetLabelService {
     qrDataUrl: string,
     barcodeDataUrl: string
   ): string {
-    const org = data.orgName || this.defaultOrgName;
-    const serial = data.serialNumber || 'UNKNOWN';
-    const name = data.name || 'Unnamed Asset';
-    const category = data.showCategory !== false ? (data.categoryName || '') : '';
-    const location = data.showLocation !== false ? (data.locationName || '') : '';
+    const org = escapeHtml(data.orgName || this.defaultOrgName);
+    const serial = escapeHtml(data.serialNumber || 'UNKNOWN');
+    const name = escapeHtml(data.name || 'Unnamed Asset');
+    const category = data.showCategory !== false ? escapeHtml(data.categoryName || '') : '';
+    const location = data.showLocation !== false ? escapeHtml(data.locationName || '') : '';
 
     let labelContent = '';
 

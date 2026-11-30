@@ -9,6 +9,7 @@ import { LucideAngularModule } from 'lucide-angular';
 import { ToastrService } from 'ngx-toastr';
 import { PlatformService } from '../../../core/services/platform.service';
 import { User, UserRole, UserService } from '../../../core/services/user.service';
+import { escapeHtml } from '../../../core/utils/escape-html';
 import { ExcelExportService } from '../../../shared/services/excel-export.service';
 import { UserDetailDialogComponent } from '../user-detail-dialog/user-detail-dialog.component';
 import { UserImportComponent } from '../user-import/user-import.component';
@@ -138,7 +139,7 @@ export class UserListComponent implements OnInit {
         if (!params.value) return '-';
         return `
           <div class="flex items-center justify-between group">
-            <span class="truncate">${params.value}</span>
+            <span class="truncate">${escapeHtml(params.value)}</span>
             <button class="copy-btn opacity-0 group-hover:opacity-100 p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-primary transition-all ml-2 flex items-center justify-center cursor-pointer" 
                     title="Copy to clipboard">
               <svg class="copy-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
@@ -177,7 +178,7 @@ export class UserListComponent implements OnInit {
         return `
           <div class="flex items-center">
             <span class="px-2.5 py-1 bg-indigo-50 text-indigo-600 rounded-lg font-bold text-xs border border-indigo-100">
-              ${count}
+              ${escapeHtml(count)}
             </span>
           </div>
         `;
@@ -209,7 +210,7 @@ export class UserListComponent implements OnInit {
 
         return `<div class="flex items-center justify-center w-full">
           <span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium border ${badgeStyle}">
-            ${displayName}
+            ${escapeHtml(displayName)}
           </span>
         </div>`;
       }

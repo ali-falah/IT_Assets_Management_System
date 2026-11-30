@@ -3,6 +3,8 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { CreateUserRoleDto } from './dto/create-user-role.dto';
+import { UpdateUserRoleDto } from './dto/update-user-role.dto';
 import { UserRolesService } from './user-roles.service';
 
 @ApiTags('User Roles')
@@ -19,7 +21,7 @@ export class UserRolesController {
 
   @Post()
   @Roles('admin')
-  create(@Body() body: { name: string; description?: string; colorClass?: string }) {
+  create(@Body() body: CreateUserRoleDto) {
     return this.service.create(body);
   }
 
@@ -27,7 +29,7 @@ export class UserRolesController {
   @Roles('admin')
   update(
     @Param('id') id: string,
-    @Body() body: { name?: string; description?: string; colorClass?: string },
+    @Body() body: UpdateUserRoleDto,
   ) {
     return this.service.update(id, body);
   }

@@ -67,6 +67,29 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  async setIfAbsent(key: string, value: string, ttlSeconds: number): Promise<boolean | null> {
+    if (!this.client.isOpen) return null;
+    try {
+      const result = await this.client.set(key, value, { NX: true, EX: ttlSeconds });
+      return result === 'OK';
+    } catch (err: any) {
+      this.logger.warn(`Redis set-if-absent error for ${key}: ${err.message}`);
+      return null;
+    }
+  }
+
+  async releaseLock(key: string, token: string): Promise<void> {
+    if (!this.client.isOpen) return;
+    try {
+      await this.client.eval(
+        "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+        { keys: [key], arguments: [token] },
+      );
+    } catch (err: any) {
+      this.logger.warn(`Redis lock release error for ${key}: ${err.message}`);
+    }
+  }
+
   async get(key: string): Promise<string | null> {
     if (!this.client.isOpen) return null;
     try {

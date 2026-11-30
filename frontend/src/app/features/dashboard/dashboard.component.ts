@@ -9,6 +9,7 @@ import { ActivityLogService } from '../../core/services/activity-log.service';
 import { AssignmentService } from '../../core/services/assignment.service';
 import { DashboardService, DashboardStats, StatusCount } from '../../core/services/dashboard.service';
 import { User, UserService } from '../../core/services/user.service';
+import { PermissionsService } from '../../core/services/permissions.service';
 import { UserDetailDialogComponent } from '../users/user-detail-dialog/user-detail-dialog.component';
 import { AssetDrawerComponent } from '../../shared/components/asset-drawer/asset-drawer.component';
 import { UserHoverCardComponent } from '../../shared/components/user-hover-card/user-hover-card.component';
@@ -93,6 +94,7 @@ export interface DashboardActivity {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class DashboardComponent implements OnInit {
+  readonly permissions = inject(PermissionsService);
   isBrowser: boolean;
   private pageHeaderService = inject(PageHeaderService);
   private dashboardService = inject(DashboardService);
@@ -334,7 +336,7 @@ export class DashboardComponent implements OnInit {
 
         // Build unified recent-activity feed using data already in logs & assignments
         const fromLogs = logs
-          .filter(l => l.action !== 'asset_assigned' && l.action !== 'asset_returned')
+          .filter(l => l.action !== 'asset_assigned' && l.action !== 'asset_returned' && !l.action.startsWith('maintenance_'))
           .map(l => {
             const isUser = l.action.startsWith('user_');
             const serial = l.meta?.['serialNumber'] || '';

@@ -5,6 +5,7 @@ import { Router, RouterModule } from '@angular/router';
 import { LucideAngularModule } from 'lucide-angular';
 import { ToastrService } from 'ngx-toastr';
 import { User, UserService } from '../../../core/services/user.service';
+import { PermissionsService } from '../../../core/services/permissions.service';
 
 @Component({
   selector: 'app-user-detail-dialog',
@@ -25,6 +26,7 @@ export class UserDetailDialogComponent implements OnInit, OnChanges {
   private cdr = inject(ChangeDetectorRef);
   private router = inject(Router);
   private ngZone = inject(NgZone);
+  readonly permissions = inject(PermissionsService);
 
   user: User | null = null;
   loading = true;
@@ -48,7 +50,7 @@ export class UserDetailDialogComponent implements OnInit, OnChanges {
 
   navigateToAsset(assetId: string) {
     this.close.emit();
-    this.router.navigate(['/assets', assetId, 'edit']);
+    this.router.navigate(this.permissions.canManageAssets ? ['/assets', assetId, 'edit'] : ['/assets']);
   }
 
   loadUser() {
@@ -161,6 +163,7 @@ export class UserDetailDialogComponent implements OnInit, OnChanges {
   }
 
   loadRoles() {
+    if (!this.permissions.isAdmin) return;
     this.userService.getRoles().subscribe(roles => {
       this.ngZone.run(() => {
         this.roles = roles;
@@ -192,7 +195,7 @@ export class UserDetailDialogComponent implements OnInit, OnChanges {
   }
 
   onSubmit() {
-    if (this.userForm.invalid || !this.user) return;
+    if (!this.permissions.isAdmin || this.userForm.invalid || !this.user) return;
 
     this.saving = true;
     this.cdr.markForCheck();
@@ -223,7 +226,7 @@ export class UserDetailDialogComponent implements OnInit, OnChanges {
   }
 
   onDelete() {
-    if (!this.user) return;
+    if (!this.permissions.isAdmin || !this.user) return;
     
     this.userService.deleteUser(this.user.id).subscribe({
       next: () => {

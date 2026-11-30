@@ -55,7 +55,7 @@ export class ActivityLogService {
   getAll(limit = 300): Observable<ActivityLog[]> {
     return this.http.get<any>(`${this.api}?limit=${limit}`).pipe(
       catchError(() => of([])),
-      map(res => (Array.isArray(res) ? res : res?.data || []))
+      map(res => (Array.isArray(res) ? res : res?.data || []).filter((log: ActivityLog) => !log.action.startsWith('maintenance_')))
     );
   }
 
@@ -64,9 +64,12 @@ export class ActivityLogService {
       catchError(() => of({ data: [], total: 0, page: 1, limit: 50 })),
       map(res => {
         if (Array.isArray(res)) {
-          return { data: res, total: res.length, page: 1, limit: res.length };
+          const data = res.filter(log => !log.action.startsWith('maintenance_'));
+          return { data, total: data.length, page: 1, limit: data.length };
         }
-        return res || { data: [], total: 0, page: 1, limit: 50 };
+        if (!res) return { data: [], total: 0, page: 1, limit: 50 };
+        const data = (res.data || []).filter((log: ActivityLog) => !log.action.startsWith('maintenance_'));
+        return { ...res, data, total: data.length };
       })
     );
   }

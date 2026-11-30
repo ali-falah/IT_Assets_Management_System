@@ -1,17 +1,19 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { ToastrService } from 'ngx-toastr';
-import { BehaviorSubject, from, Observable } from 'rxjs';
-import { concatMap, finalize } from 'rxjs/operators';
+import { BehaviorSubject, EMPTY, from, Observable } from 'rxjs';
+import { catchError, concatMap, finalize, tap } from 'rxjs/operators';
 import { PlatformService } from './platform.service';
+import { canQueueOfflineRequest } from '../utils/offline-queue';
+import { offlineReplayContext } from '../utils/offline-replay.context';
 
 export const LAST_SYNCED_KEY = 'offline_last_synced_at';
 
 interface QueuedRequest {
+  id: string;
   url: string;
   method: string;
   body: any;
-  headers: { [key: string]: string };
   timestamp: number;
 }
 
@@ -25,7 +27,7 @@ export class OfflineManagerService {
   private offlineNotificationShown = false;
 
   /** Emits the current number of pending offline requests */
-  private _queueCount = new BehaviorSubject<number>(this.getQueue().length);
+  private _queueCount = new BehaviorSubject<number>(0);
   queueCount$ = this._queueCount.asObservable();
 
   constructor(
@@ -33,6 +35,11 @@ export class OfflineManagerService {
     private toastr: ToastrService,
     private platform: PlatformService
   ) {
+    // Purge legacy queue entries that persisted auth headers, passwords or uploads.
+    const queue = this.getQueue();
+    this.saveQueue(queue);
+    this._queueCount.next(queue.length);
+
     /**
      * On mobile (Tauri), the WebView `online/offline` window events
      * are unreliable. Network detection is delegated to the Rust layer
@@ -83,19 +90,21 @@ export class OfflineManagerService {
     }
   }
 
-  enqueueRequest(url: string, method: string, body: any, headers: any): void {
+  enqueueRequest(url: string, method: string, body: any): boolean {
+    if (!canQueueOfflineRequest({ url, method, body })) return false;
+
     const queue = this.getQueue();
     const newRequest: QueuedRequest = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
       url,
       method,
       body,
-      headers: this.serializeHeaders(headers),
       timestamp: Date.now()
     };
     queue.push(newRequest);
     this.saveQueue(queue);
     this._queueCount.next(queue.length);
-    
+
     if (!this.offlineNotificationShown) {
       setTimeout(() => {
         this.toastr.warning('Could not contact the backend server', 'Changes will be synced when online', {
@@ -104,13 +113,26 @@ export class OfflineManagerService {
       }, 0);
       this.offlineNotificationShown = true;
     }
+    return true;
   }
 
   private getQueue(): QueuedRequest[] {
     try {
       const data = localStorage.getItem(this.QUEUE_KEY);
       if (!data || data === 'undefined' || data === 'null') return [];
-      return JSON.parse(data);
+      const parsed = JSON.parse(data);
+      if (!Array.isArray(parsed)) return [];
+
+      return parsed
+        .filter((item: any) => item && typeof item.url === 'string' && typeof item.method === 'string')
+        .filter((item: QueuedRequest) => canQueueOfflineRequest(item))
+        .map((item: QueuedRequest, index: number) => ({
+          id: typeof item.id === 'string' ? item.id : `legacy-${item.timestamp || Date.now()}-${index}`,
+          url: item.url,
+          method: item.method,
+          body: item.body,
+          timestamp: typeof item.timestamp === 'number' ? item.timestamp : Date.now()
+        }));
     } catch {
       return [];
     }
@@ -120,16 +142,18 @@ export class OfflineManagerService {
     localStorage.setItem(this.QUEUE_KEY, JSON.stringify(queue));
   }
 
-  private serializeHeaders(headers: any): { [key: string]: string } {
-    const serialized: { [key: string]: string } = {};
-    if (headers && typeof headers.keys === 'function') {
-      headers.keys().forEach((key: string) => {
-        serialized[key] = headers.get(key);
-      });
-    } else if (headers) {
-      Object.assign(serialized, headers);
+  private removeRequest(id: string): void {
+    const queue = this.getQueue();
+    const remaining = queue.filter(request => request.id !== id);
+    if (remaining.length !== queue.length) {
+      this.saveQueue(remaining);
+      this._queueCount.next(remaining.length);
     }
-    return serialized;
+  }
+
+  clearQueue(): void {
+    localStorage.removeItem(this.QUEUE_KEY);
+    this._queueCount.next(0);
   }
 
   private syncQueue(): void {
@@ -137,49 +161,56 @@ export class OfflineManagerService {
     if (queue.length === 0 || this.isSyncing) return;
 
     this.isSyncing = true;
-    
-    // Process queue sequentially
+    let succeeded = 0;
+    let failed = 0;
+    let networkFailures = 0;
+
+    // Each request handles its own failure so one rejection cannot terminate the queue.
     from(queue).pipe(
-      concatMap(request => this.processRequest(request)),
+      concatMap(request => this.processRequest(request).pipe(
+        tap(() => {
+          succeeded++;
+          this.removeRequest(request.id);
+        }),
+        catchError((error: HttpErrorResponse) => {
+          failed++;
+          if (error.status === 0) {
+            networkFailures++;
+          } else {
+            this.removeRequest(request.id);
+            this.toastr.error(
+              error.error?.message || `${request.method} request failed (${error.status}).`,
+              'Sync Failed',
+              { timeOut: 8000 }
+            );
+          }
+          return EMPTY;
+        })
+      )),
       finalize(() => {
         this.isSyncing = false;
         const remaining = this.getQueue();
         this._queueCount.next(remaining.length);
-        if (remaining.length === 0) {
+
+        if (networkFailures > 0) {
+          this.toastr.warning(
+            `Still unable to reach the server. ${remaining.length} changes remain queued.`,
+            'Sync Paused',
+            { timeOut: 5000 }
+          );
+        } else if (remaining.length === 0 && failed === 0 && succeeded > 0) {
           this.recordSyncTime();
-          setTimeout(() => {
-            this.toastr.success('Back online, all your staged operations has been sent successfully to backend', 'Sync Complete');
-          }, 0);
+          this.toastr.success('All staged operations were sent successfully.', 'Sync Complete');
         }
       })
-    ).subscribe({
-      next: (res) => {
-        // Remove successful request from queue
-        const currentQueue = this.getQueue();
-        currentQueue.shift();
-        this.saveQueue(currentQueue);
-        this._queueCount.next(currentQueue.length);
-      },
-      error: (err) => {
-        console.error('Error syncing request:', err);
-        // If it's a network error again, stop syncing
-        if (err.status === 0) {
-          this.isSyncing = false;
-        } else {
-          // If it's a 4xx/5xx error, skip to avoid blocking the whole queue.
-          const currentQueue = this.getQueue();
-          currentQueue.shift();
-          this.saveQueue(currentQueue);
-          this._queueCount.next(currentQueue.length);
-        }
-      }
-    });
+    ).subscribe();
   }
 
   private processRequest(request: QueuedRequest): Observable<any> {
     return this.http.request(request.method, request.url, {
       body: request.body,
-      headers: request.headers
+      headers: { 'Idempotency-Key': request.id },
+      context: offlineReplayContext()
     });
   }
 

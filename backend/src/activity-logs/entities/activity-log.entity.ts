@@ -12,8 +12,11 @@ export type ActivityAction =
   | 'asset_returned'
   | 'asset_bulk_updated'
   | 'asset_imported'
+  | 'asset_attachment_added'
+  | 'asset_attachment_deleted'
   | 'user_created'
   | 'user_updated'
+  | 'user_imported'
   | 'user_deleted';
 
 @Entity('activity_logs')

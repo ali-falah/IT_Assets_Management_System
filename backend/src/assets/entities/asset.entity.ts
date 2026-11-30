@@ -1,8 +1,8 @@
 import { Column, CreateDateColumn, Entity, JoinColumn, ManyToOne, OneToMany, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
+import { AssetAttachment } from '../../attachments/entities/asset-attachment.entity';
 import { Assignment } from '../../assignments/entities/assignment.entity';
 import { Category } from '../../categories/entities/category.entity';
 import { Location } from '../../locations/entities/location.entity';
-import { Maintenance } from '../../maintenance/entities/maintenance.entity';
 import { Status } from '../../statuses/entities/status.entity';
 import { User } from '../../users/entities/user.entity';
 
@@ -51,14 +51,14 @@ export class Asset {
   @Column({ nullable: true })
   imageUrl: string;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ nullable: true })
   notes: string;
+
+  @OneToMany(() => AssetAttachment, attachment => attachment.asset)
+  attachments: AssetAttachment[];
 
   @OneToMany(() => Assignment, assignment => assignment.asset)
   assignments: Assignment[];
-
-  @OneToMany(() => Maintenance, maintenance => maintenance.asset)
-  maintenanceLogs: Maintenance[];
 
   @CreateDateColumn()
   createdAt: Date;

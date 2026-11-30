@@ -4,7 +4,7 @@
   <ng-template appPageHeaderActions>
     <div class="flex items-center gap-1.5">
       <!-- Bulk delete pill -->
-      <button *ngIf="selectedCount > 0" (click)="deleteSelectedAssets()"
+      <button *ngIf="selectedCount > 0 && permissions.canDeleteAssets" (click)="deleteSelectedAssets()"
         class="bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 active:scale-95 shadow-2xs">
         <lucide-icon name="trash-2" [size]="14"></lucide-icon>
         <span>Delete ({{selectedCount}})</span>
@@ -18,7 +18,7 @@
       </button>
 
       <!-- Import -->
-      <button (click)="showImportModal = true"
+      <button *ngIf="permissions.canManageAssets" (click)="showImportModal = true"
         class="bg-white border border-slate-200 text-slate-700 px-2.5 py-1.5 rounded-lg text-xs font-semibold hover:bg-slate-50 transition-colors flex items-center gap-1.5 shadow-2xs active:scale-95">
         <lucide-icon name="upload" [size]="14"></lucide-icon>
         <span>Import</span>
@@ -32,7 +32,7 @@
       </button>
 
       <!-- New Asset -->
-      <button routerLink="/assets/new"
+      <button *ngIf="permissions.canManageAssets" routerLink="/assets/new"
         class="bg-primary hover:bg-indigo-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-2xs shadow-indigo-200 active:scale-95">
         <lucide-icon name="plus" [size]="14"></lucide-icon>
         <span>New Asset</span>
@@ -58,7 +58,7 @@
       <!-- Action Icons -->
       <div class="flex items-center gap-1">
         <!-- Bulk delete (if selected) -->
-        <button *ngIf="selectedCount > 0" (click)="deleteSelectedAssets()"
+        <button *ngIf="selectedCount > 0 && permissions.canDeleteAssets" (click)="deleteSelectedAssets()"
           class="p-1.5 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-lg border border-rose-200 shadow-2xs transition-all active:scale-95"
           title="Delete Selected">
           <lucide-icon name="trash-2" [size]="15"></lucide-icon>
@@ -73,7 +73,7 @@
         </button>
 
         <!-- Import Icon Button -->
-        <button (click)="showImportModal = true"
+        <button *ngIf="permissions.canManageAssets" (click)="showImportModal = true"
           class="p-1.5 text-slate-500 hover:text-indigo-600 bg-white rounded-lg border border-slate-200 shadow-2xs transition-all active:scale-95"
           title="Import Assets">
           <lucide-icon name="upload" [size]="15"></lucide-icon>
@@ -94,7 +94,7 @@
         </button>
 
         <!-- New Asset Button -->
-        <button routerLink="/assets/new"
+        <button *ngIf="permissions.canManageAssets" routerLink="/assets/new"
           class="inline-flex items-center gap-1 px-2.5 py-1.5 bg-primary hover:bg-indigo-600 text-white rounded-lg text-xs font-semibold shadow-2xs transition-all active:scale-95">
           <lucide-icon name="plus" [size]="14"></lucide-icon>
           <span>New</span>
@@ -204,7 +204,7 @@
     </div>
   </div>
 
-  <app-asset-import *ngIf="showImportModal" (close)="showImportModal = false"
+  <app-asset-import *ngIf="showImportModal && permissions.canManageAssets" (close)="showImportModal = false"
     (imported)="loadAssets()"></app-asset-import>
 
   <!-- ═══════════════ MAIN CONTENT ═══════════════ -->
@@ -286,7 +286,7 @@
             class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors active:scale-95">
             Clear Search
           </button>
-          <button routerLink="/assets/new"
+          <button *ngIf="permissions.canManageAssets" routerLink="/assets/new"
             class="px-4 py-2 bg-primary text-white text-xs font-bold rounded-xl hover:bg-indigo-600 transition-colors shadow-md shadow-indigo-100 active:scale-95">
             + Add Asset
           </button>
@@ -314,6 +314,7 @@
 
             <!-- Inline status badge / selector -->
             <select [value]="asset.status?.id || asset.statusId"
+              [disabled]="!permissions.canManageAssets || !!asset.assignedUserId"
               (change)="onMobileStatusChange(asset, $any($event).target.value)"
               class="shrink-0 text-[11px] font-bold rounded-full px-2.5 py-1 border-0 outline-none cursor-pointer ml-1"
               [ngStyle]="{'background': '#f1f5f9', 'color': '#64748b'}">
@@ -344,7 +345,7 @@
 
           <!-- Card actions -->
           <div class="flex items-center gap-1.5 mt-3 pt-3 border-t border-slate-50">
-            <a [routerLink]="['/assets', asset.id, 'edit']"
+            <a *ngIf="permissions.canManageAssets" [routerLink]="['/assets', asset.id, 'edit']"
               class="flex-1 flex items-center justify-center gap-1 py-2 bg-slate-50 hover:bg-slate-100 text-slate-600 text-xs font-bold rounded-xl transition-colors active:scale-95">
               <lucide-icon name="pencil" [size]="13"></lucide-icon>
               Edit
@@ -354,12 +355,12 @@
               <lucide-icon name="printer" [size]="13"></lucide-icon>
               Label
             </button>
-            <button (click)="cloneAsset(asset)"
+            <button *ngIf="permissions.canManageAssets" (click)="cloneAsset(asset)"
               class="flex-1 flex items-center justify-center gap-1 py-2 bg-indigo-50 hover:bg-indigo-100 text-primary text-xs font-bold rounded-xl transition-colors active:scale-95">
               <lucide-icon name="copy" [size]="13"></lucide-icon>
               Clone
             </button>
-            <button type="button" (click)="$event.stopPropagation(); confirmDeleteSingle(asset)"
+            <button *ngIf="permissions.canDeleteAssets" type="button" (click)="$event.stopPropagation(); confirmDeleteSingle(asset)"
               class="flex-1 flex items-center justify-center gap-1 py-2 bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold rounded-xl transition-colors active:scale-95">
               <lucide-icon name="trash-2" [size]="13"></lucide-icon>
               Delete
@@ -373,7 +374,7 @@
 
 <!-- Delete Confirmation Modal -->
 <app-confirmation-modal [show]="showConfirmDelete && !showUnassignConfirm" title="Delete Asset?" [message]="deleteType === 'single'
-    ? 'Are you sure you want to delete <strong>' + (assetToDelete?.name || 'this asset') + '</strong>? This action is permanent and cannot be undone.'
+    ? 'Are you sure you want to delete ' + (assetToDelete?.name || 'this asset') + '? This action is permanent and cannot be undone.'
     : 'Are you sure you want to delete the ' + selectedCount + ' selected assets? This action is permanent.'"
   confirmText="Yes, Delete" (confirm)="executeDelete(false)" (cancel)="cancelDelete()">
 </app-confirmation-modal>
@@ -384,8 +385,8 @@
   (confirm)="executeDelete(true)" (cancel)="showUnassignConfirm = false; showConfirmDelete = false">
 </app-confirmation-modal>
 
-<!-- Double Laptop Assignment Warning Modal -->
-<app-confirmation-modal [show]="showLaptopWarningModal" title="Laptop Already Assigned" [message]="laptopWarningMessage"
+<!-- Stock Laptop Assignment Warning -->
+<app-confirmation-modal [show]="showLaptopWarningModal && permissions.canManageAssets" title="Laptop Already Assigned" [message]="laptopWarningMessage"
   confirmText="Proceed" cancelText="Cancel" (confirm)="confirmLaptopAssignment()" (cancel)="cancelLaptopAssignment()">
 </app-confirmation-modal>
 

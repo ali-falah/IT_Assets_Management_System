@@ -9,6 +9,7 @@ import { PageHeaderService } from '../../../core/services/page-header.service';
 import { PageHeaderActionsDirective } from '../../../shared/directives/page-header-actions.directive';
 import { ConfirmationModalComponent } from '../../../shared/components/confirmation-modal/confirmation-modal.component';
 import { DialogComponent } from '../../../shared/components/dialog/dialog.component';
+import { PermissionsService } from '../../../core/services/permissions.service';
 
 export interface ColorPreset {
   name: string;
@@ -33,6 +34,7 @@ export interface ColorPreset {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class StatusesComponent implements OnInit {
+  readonly permissions = inject(PermissionsService);
   private pageHeaderService = inject(PageHeaderService);
   private masterDataService = inject(MasterDataService);
   private toastr = inject(ToastrService);
@@ -87,6 +89,7 @@ export class StatusesComponent implements OnInit {
   }
 
   startAddStatus() {
+    if (!this.permissions.canManageSettings) return;
     this.selectedStatus = null;
     this.statusName = '';
     this.statusColorClass = 'bg-slate-100 text-slate-700';
@@ -96,7 +99,7 @@ export class StatusesComponent implements OnInit {
   }
 
   startEditStatus(status: Status) {
-    if (status.isSystem) return;
+    if (!this.permissions.canManageSettings || status.isSystem) return;
     this.selectedStatus = status;
     this.statusName = status.name || '';
     this.statusColorClass = status.colorClass || 'bg-slate-100 text-slate-700';
@@ -116,7 +119,7 @@ export class StatusesComponent implements OnInit {
   }
 
   saveStatus() {
-    if (!this.statusName.trim() || this.savingStatus) return;
+    if (!this.permissions.canManageSettings || !this.statusName.trim() || this.savingStatus) return;
     this.savingStatus = true;
     this.cdr.markForCheck();
 
@@ -167,7 +170,7 @@ export class StatusesComponent implements OnInit {
   }
 
   confirmDeleteStatus(status: Status) {
-    if (status.isSystem) return;
+    if (!this.permissions.canDeleteSettings || status.isSystem) return;
     this.statusToDelete = status;
     this.showConfirmDelete = true;
     this.cdr.markForCheck();
@@ -182,7 +185,7 @@ export class StatusesComponent implements OnInit {
   }
 
   executeDelete() {
-    if (!this.statusToDelete) return;
+    if (!this.permissions.canDeleteSettings || !this.statusToDelete) return;
 
     this.masterDataService.deleteStatus(this.statusToDelete.id).subscribe({
       next: () => {

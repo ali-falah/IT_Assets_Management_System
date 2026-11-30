@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEmail, IsNotEmpty, IsOptional, IsString, MinLength } from 'class-validator';
+import { IsEmail, IsNotEmpty, IsOptional, IsString, IsUUID, MinLength } from 'class-validator';
 
 export class CreateUserDto {
   @ApiProperty()
@@ -16,7 +16,7 @@ export class CreateUserDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
-  @MinLength(6)
+  @MinLength(8)
   password?: string;
 
   @ApiPropertyOptional({ description: 'Role name (e.g. admin, technician, viewer) or roleId (uuid)' })
@@ -26,6 +26,6 @@ export class CreateUserDto {
 
   @ApiPropertyOptional({ description: 'UUID of the role from user_roles table' })
   @IsOptional()
-  @IsString()
+  @IsUUID()
   roleId?: string;
 }

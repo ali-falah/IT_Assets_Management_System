@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
 import { LucideAngularModule } from 'lucide-angular';
+import { escapeHtml } from '../../../core/utils/escape-html';
 
 @Component({
   selector: 'app-confirmation-modal',
@@ -28,7 +29,7 @@ import { LucideAngularModule } from 'lucide-angular';
                   </button>
                 </div>
                 <div class="mt-2">
-                  <p class="text-xs sm:text-sm text-slate-600" [innerHTML]="message"></p>
+                  <p class="text-xs sm:text-sm text-slate-600" [innerHTML]="escapedMessage"></p>
                 </div>
               </div>
             </div>
@@ -62,6 +63,10 @@ export class ConfirmationModalComponent {
 
   @Output() confirm = new EventEmitter<void>();
   @Output() cancel = new EventEmitter<void>();
+
+  get escapedMessage(): string {
+    return escapeHtml(this.message);
+  }
 
   onConfirm() {
     this.confirm.emit();

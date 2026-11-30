@@ -11,13 +11,14 @@ import { Asset, AssetService } from '../../core/services/asset.service';
 import { Location, MasterDataService, Status } from '../../core/services/master-data.service';
 import { OfflineManagerService } from '../../core/services/offline-manager.service';
 import { UserService } from '../../core/services/user.service';
+import { PermissionsService } from '../../core/services/permissions.service';
 import { SearchableSelectComponent } from '../../shared/components/searchable-select/searchable-select.component';
-import { ConfirmationModalComponent } from '../../shared/components/confirmation-modal/confirmation-modal.component';
+import { AuthenticatedAssetImageComponent } from '../../shared/components/authenticated-asset-image/authenticated-asset-image.component';
 
 @Component({
   selector: 'app-scanner',
   standalone: true,
-  imports: [CommonModule, RouterModule, LucideAngularModule, ZXingScannerModule, SearchableSelectComponent, ConfirmationModalComponent, FormsModule, ReactiveFormsModule],
+  imports: [CommonModule, RouterModule, LucideAngularModule, ZXingScannerModule, SearchableSelectComponent, FormsModule, ReactiveFormsModule, AuthenticatedAssetImageComponent],
   templateUrl: './scanner.component.html',
   styleUrls: ['./scanner.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -31,6 +32,7 @@ export class ScannerComponent implements OnInit, OnDestroy {
   private offlineManager = inject(OfflineManagerService);
   private cdr = inject(ChangeDetectorRef);
   private ngZone = inject(NgZone);
+  readonly permissions = inject(PermissionsService);
 
   isOffline$ = this.offlineManager.getOnlineStatus().pipe(map(online => !online));
 
@@ -47,9 +49,6 @@ export class ScannerComponent implements OnInit, OnDestroy {
   selectedLocationId: string | null = null;
   selectedStatusId: string | null = null;
 
-  showLaptopWarningModal = false;
-  laptopWarningMessage = '';
-  pendingSavePayload: any = null;
 
   formatsEnabled: BarcodeFormat[] = [
     BarcodeFormat.CODE_128,
@@ -295,7 +294,7 @@ export class ScannerComponent implements OnInit, OnDestroy {
   }
 
   bulkAssign() {
-    if (!this.selectedEmployeeId || this.batchAssets.length === 0 || !this.assignedStatusId) return;
+    if (!this.permissions.canManageAssets || !this.selectedEmployeeId || this.batchAssets.length === 0 || !this.assignedStatusId) return;
     this.isActionLoading = true;
     const ids = this.batchAssets.map(a => a.id);
     this.assetService.bulkUpdateAssets(ids, {
@@ -317,7 +316,7 @@ export class ScannerComponent implements OnInit, OnDestroy {
   }
 
   bulkReturn() {
-    if (this.batchAssets.length === 0 || !this.availableStatusId) return;
+    if (!this.permissions.canManageAssets || this.batchAssets.length === 0 || !this.availableStatusId) return;
     this.isActionLoading = true;
     const ids = this.batchAssets.map(a => a.id);
     this.assetService.bulkUpdateAssets(ids, {
@@ -332,31 +331,6 @@ export class ScannerComponent implements OnInit, OnDestroy {
       },
       error: () => {
         this.toastr.error('Bulk return failed');
-        this.isActionLoading = false;
-        this.cdr.detectChanges();
-      }
-    });
-  }
-
-  bulkMaintenance() {
-    if (this.batchAssets.length === 0) return;
-    const maintenanceStatusId = this.statuses.find(s => s.name.toLowerCase().includes('maintenance'))?.id;
-    if (!maintenanceStatusId) return;
-
-    this.isActionLoading = true;
-    const ids = this.batchAssets.map(a => a.id);
-    this.assetService.bulkUpdateAssets(ids, {
-      statusId: maintenanceStatusId,
-      assignedUserId: null
-    }).subscribe({
-      next: () => {
-        this.toastr.success(`Marked ${ids.length} assets for maintenance`);
-        this.clearBatch();
-        this.isActionLoading = false;
-        this.cdr.detectChanges();
-      },
-      error: () => {
-        this.toastr.error('Bulk update failed');
         this.isActionLoading = false;
         this.cdr.detectChanges();
       }
@@ -490,91 +464,13 @@ export class ScannerComponent implements OnInit, OnDestroy {
   }
 
   saveScannedAssetChanges() {
-    if (!this.scannedAsset) return;
+    if (!this.permissions.canManageAssets || !this.scannedAsset) return;
 
     const payload = {
       assignedUserId: this.selectedEmployeeId,
       locationId: this.selectedLocationId,
       statusId: this.selectedStatusId
     };
-
-    const catName = this.scannedAsset.category?.name?.toLowerCase() || '';
-    const isLaptop = catName === 'laptop' || catName === 'laptops' || catName.includes('laptop');
-    const newUserId = this.selectedEmployeeId;
-    const oldUserId = this.scannedAsset.assignedUserId;
-    const oldUserName = this.scannedAsset.assignedUser?.name || 'Unassigned';
-    const newUserName = this.employees.find(u => u.id === newUserId)?.name || 'Unassigned';
-
-    if (isLaptop && oldUserId && newUserId && newUserId !== oldUserId) {
-      this.isActionLoading = true;
-      this.assetService.getAssets({ assignedUserId: newUserId }).subscribe({
-        next: (res: any) => {
-          this.ngZone.run(() => {
-            this.isActionLoading = false;
-            const existingLaptop = res.data.find((a: any) => 
-              a.id !== this.scannedAsset!.id && 
-              (a.category?.name?.toLowerCase() === 'laptop' || 
-               a.category?.name?.toLowerCase() === 'laptops' || 
-               a.category?.name?.toLowerCase().includes('laptop'))
-            );
-            if (existingLaptop) {
-              this.toastr.error(
-                `This laptop is currently assigned to ${oldUserName} and must be returned to stock before transferring. Additionally, ${newUserName} already has a laptop assigned with serial ${existingLaptop.serialNumber || 'N/A'}.`,
-                'Transfer Blocked',
-                { timeOut: 8000 }
-              );
-            } else {
-              this.toastr.error(
-                `This laptop is currently assigned to ${oldUserName} and must be returned to stock before transferring.`,
-                'Transfer Blocked',
-                { timeOut: 6000 }
-              );
-            }
-            this.cdr.detectChanges();
-          });
-        },
-        error: () => {
-          this.ngZone.run(() => {
-            this.isActionLoading = false;
-            this.toastr.error(`This laptop is currently assigned to ${oldUserName} and must be returned to stock before transferring.`);
-            this.cdr.detectChanges();
-          });
-        }
-      });
-      return;
-    }
-
-    if (isLaptop && newUserId && !oldUserId) {
-      this.isActionLoading = true;
-      this.assetService.getAssets({ assignedUserId: newUserId }).subscribe({
-        next: (res: any) => {
-          this.ngZone.run(() => {
-            this.isActionLoading = false;
-            const existingLaptop = res.data.find((a: any) => 
-              a.id !== this.scannedAsset!.id && 
-              (a.category?.name?.toLowerCase() === 'laptop' || 
-               a.category?.name?.toLowerCase() === 'laptops' || 
-               a.category?.name?.toLowerCase().includes('laptop'))
-            );
-            if (existingLaptop) {
-              this.pendingSavePayload = payload;
-              this.laptopWarningMessage = `This employee already has a laptop assigned (Serial: ${existingLaptop.serialNumber || 'N/A'}). Do you want to proceed?`;
-              this.showLaptopWarningModal = true;
-              this.cdr.detectChanges();
-            } else {
-              this.executeSaveScannedAssetChanges(payload);
-            }
-          });
-        },
-        error: () => {
-          this.ngZone.run(() => {
-            this.isActionLoading = false;
-            this.executeSaveScannedAssetChanges(payload);
-          });
-        }
-      });
-      return;
-    }
 
     this.executeSaveScannedAssetChanges(payload);
   }
@@ -599,28 +495,8 @@ export class ScannerComponent implements OnInit, OnDestroy {
     });
   }
 
-  confirmLaptopAssignment() {
-    this.showLaptopWarningModal = false;
-    this.cdr.detectChanges();
-    if (this.pendingSavePayload) {
-      this.executeSaveScannedAssetChanges(this.pendingSavePayload);
-      this.pendingSavePayload = null;
-    }
-  }
-
-  cancelLaptopAssignment() {
-    this.showLaptopWarningModal = false;
-    this.cdr.detectChanges();
-    this.pendingSavePayload = null;
-    this.toastr.info('Assignment cancelled');
-  }
-
-  markMaintenance() {
-    this.bulkMaintenance();
-  }
-
   goToEdit() {
-    if (this.scannedAsset) {
+    if (this.scannedAsset && this.permissions.canManageAssets) {
       this.router.navigate(['/assets', this.scannedAsset.id, 'edit']);
     }
   }

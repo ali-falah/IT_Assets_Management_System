@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { adminGuard, authGuard } from './core/guards/auth.guard';
+import { adminGuard, assetWriteGuard, authGuard } from './core/guards/auth.guard';
 
 export const routes: Routes = [
   {
@@ -22,15 +22,21 @@ export const routes: Routes = [
       },
       { 
         path: 'assets/new', 
-        loadComponent: () => import('./features/assets/asset-form/asset-form.component').then(m => m.AssetFormComponent) 
+        loadComponent: () => import('./features/assets/asset-form/asset-form.component').then(m => m.AssetFormComponent),
+        canActivate: [assetWriteGuard]
       },
       { 
         path: 'assets/:id/edit', 
-        loadComponent: () => import('./features/assets/asset-form/asset-form.component').then(m => m.AssetFormComponent) 
+        loadComponent: () => import('./features/assets/asset-form/asset-form.component').then(m => m.AssetFormComponent),
+        canActivate: [assetWriteGuard]
       },
       { 
         path: 'activities', 
         loadComponent: () => import('./features/activities/activity-list/activity-list.component').then(m => m.ActivityListComponent) 
+      },
+      {
+        path: 'profile',
+        loadComponent: () => import('./features/profile/profile.component').then(m => m.ProfileComponent)
       },
       { 
         path: 'scan', 

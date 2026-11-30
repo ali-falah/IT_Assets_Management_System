@@ -182,7 +182,7 @@
         <div class="p-6">
           <div class="flex items-center space-x-4 mb-6">
             <div class="h-16 w-16 bg-{{scannedAsset.category?.color || 'slate'}}-50 rounded-xl flex items-center justify-center border border-{{scannedAsset.category?.color || 'slate'}}-100 overflow-hidden shrink-0">
-              <img *ngIf="scannedAsset.imageUrl" [src]="scannedAsset.imageUrl" class="h-full w-full object-cover">
+              <app-authenticated-asset-image *ngIf="scannedAsset.imageUrl" [src]="scannedAsset.imageUrl" imageClass="h-full w-full object-cover"></app-authenticated-asset-image>
               <lucide-icon *ngIf="!scannedAsset.imageUrl" [name]="scannedAsset.category?.icon || 'package'" [size]="28" class="text-{{scannedAsset.category?.color || 'slate'}}-500"></lucide-icon>
             </div>
             <div class="min-w-0">
@@ -197,7 +197,7 @@
           
           <div class="space-y-4">
             <!-- Selector Dropdowns Grid -->
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div *ngIf="permissions.canManageAssets" class="grid grid-cols-1 md:grid-cols-3 gap-3">
               <!-- Assignee/Owner Dropdown -->
               <div class="space-y-1">
                 <label class="text-[10px] font-bold text-slate-400 uppercase tracking-widest pl-0.5">Assignee</label>
@@ -238,12 +238,12 @@
             
             <!-- Bottom Actions Grid -->
             <div class="grid grid-cols-2 gap-3 pt-2">
-              <button (click)="goToEdit()"
+              <button *ngIf="permissions.canManageAssets" (click)="goToEdit()"
                 class="flex items-center justify-center px-4 py-3 bg-white text-slate-700 border border-slate-200 rounded-xl font-bold text-xs hover:bg-slate-50 transition-all">
                 <lucide-icon name="arrow-up-right" [size]="16" class="mr-2 text-indigo-500"></lucide-icon>
                 View Details
               </button>
-              <button (click)="saveScannedAssetChanges()" [disabled]="isActionLoading"
+              <button *ngIf="permissions.canManageAssets" (click)="saveScannedAssetChanges()" [disabled]="isActionLoading"
                 class="flex items-center justify-center px-4 py-3 bg-indigo-600 text-white rounded-xl font-bold text-xs hover:bg-indigo-700 transition-all shadow-md shadow-indigo-100 disabled:opacity-50">
                 <lucide-icon name="save" [size]="16" class="mr-2"></lucide-icon>
                 {{ isActionLoading ? 'Saving...' : 'Save Changes' }}
@@ -261,7 +261,7 @@
         <h3 class="text-lg font-bold text-slate-800">Asset Not Found</h3>
         <p class="text-sm text-slate-500 mb-6">No asset found with code: <span class="font-mono font-bold text-slate-900">{{ notFoundCode }}</span></p>
         <div class="flex flex-col space-y-2">
-          <button [routerLink]="['/assets/new']" [queryParams]="{ serialNumber: notFoundCode }" class="w-full py-3 bg-primary text-white rounded-xl font-bold text-sm">Create New Asset</button>
+          <button *ngIf="permissions.canManageAssets" [routerLink]="['/assets/new']" [queryParams]="{ serialNumber: notFoundCode }" class="w-full py-3 bg-primary text-white rounded-xl font-bold text-sm">Create New Asset</button>
           <button (click)="resetScanner()" class="w-full py-3 bg-slate-100 text-slate-600 rounded-xl font-bold text-sm">Cancel</button>
         </div>
       </div>
@@ -294,7 +294,7 @@
           <div *ngFor="let asset of batchAssets; let i = index" 
                class="flex items-center p-3 bg-slate-50 border border-slate-100 rounded-xl group animate-in slide-in-from-right-4 duration-300">
             <div class="h-10 w-10 bg-{{asset.category?.color || 'slate'}}-50 rounded-lg flex items-center justify-center border border-{{asset.category?.color || 'slate'}}-100 overflow-hidden shrink-0">
-              <img *ngIf="asset.imageUrl" [src]="asset.imageUrl" class="h-full w-full object-cover">
+              <app-authenticated-asset-image *ngIf="asset.imageUrl" [src]="asset.imageUrl" imageClass="h-full w-full object-cover"></app-authenticated-asset-image>
               <lucide-icon *ngIf="!asset.imageUrl" [name]="asset.category?.icon || 'package'" [size]="18" class="text-{{asset.category?.color || 'slate'}}-500"></lucide-icon>
             </div>
             <div class="flex-1 min-w-0 mx-3">
@@ -311,7 +311,7 @@
         </div>
 
         <!-- Bulk Actions Panel (Sticky Bottom) -->
-        <div *ngIf="batchAssets.length > 0" class="p-4 bg-slate-50 border-t border-slate-100 space-y-4">
+        <div *ngIf="batchAssets.length > 0 && permissions.canManageAssets" class="p-4 bg-slate-50 border-t border-slate-100 space-y-4">
           <div class="space-y-3">
             <label class="text-[10px] font-bold text-slate-400 uppercase tracking-widest ml-1">Bulk Actions</label>
             <app-searchable-select 
@@ -349,15 +349,4 @@
     <p class="font-bold text-slate-600">Retrieving asset data...</p>
   </div>
 
-  <!-- Laptop Warning Modal -->
-  <app-confirmation-modal
-    [show]="showLaptopWarningModal"
-    title="Laptop Already Assigned"
-    [message]="laptopWarningMessage"
-    confirmText="Assign Anyway"
-    cancelText="Cancel"
-    type="warning"
-    (confirm)="confirmLaptopAssignment()"
-    (cancel)="cancelLaptopAssignment()"
-  ></app-confirmation-modal>
 </div>

@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { ActivityLogsService } from '../activity-logs/activity-logs.service';
@@ -7,6 +7,7 @@ import { CategoriesService } from '../categories/categories.service';
 import { LocationsService } from '../locations/locations.service';
 import { RedisService } from '../redis/redis.service';
 import { StatusesService } from '../statuses/statuses.service';
+import { AssetAttachment } from '../attachments/entities/asset-attachment.entity';
 import { AssetImportDto } from './dto/asset-import.dto';
 import { CreateAssetDto } from './dto/create-asset.dto';
 import { UpdateAssetDto } from './dto/update-asset.dto';
@@ -19,8 +20,6 @@ export class AssetsService {
   constructor(
     @InjectRepository(Asset)
     private assetsRepository: Repository<Asset>,
-    @InjectRepository(Assignment)
-    private assignmentsRepository: Repository<Assignment>,
     private redisService: RedisService,
     private categoriesService: CategoriesService,
     private locationsService: LocationsService,
@@ -41,9 +40,10 @@ export class AssetsService {
 
     for (const item of importData) {
       try {
-        // 1. Check if serial number already exists (case-insensitive check for safety)
+        const serialNumber = item.serialNumber.trim().toUpperCase();
+        // 1. Check if serial number already exists
         const existing = await this.assetsRepository.findOne({
-          where: { serialNumber: item.serialNumber }
+          where: { serialNumber }
         });
 
         if (existing) {
@@ -72,11 +72,16 @@ export class AssetsService {
         }
 
         // 5. Create Asset
+        const locationId = location?.id || (await this.locationsService.findAll())[0]?.id;
+        if (!locationId) {
+          throw new BadRequestException('At least one location is required before importing assets');
+        }
+
         const asset = this.assetsRepository.create({
-          name: item.name,
-          serialNumber: item.serialNumber,
+          name: item.name.trim(),
+          serialNumber,
           categoryId: category.id,
-          locationId: location?.id || (await this.locationsService.findAll())[0]?.id,
+          locationId,
           statusId: status.id,
           notes: item.notes,
           lastTransactionDate: new Date(),
@@ -90,23 +95,52 @@ export class AssetsService {
       }
     }
 
+    await this.activityLogs.log({
+      action: 'asset_imported',
+      message: `${results.imported} assets imported (${results.skipped} skipped)`,
+      meta: { imported: results.imported, skipped: results.skipped, errorCount: results.errors.length },
+    });
     await this.invalidateCache();
     return results;
   }
 
   async create(createAssetDto: CreateAssetDto): Promise<Asset> {
-    const existing = await this.assetsRepository.findOne({ where: { serialNumber: createAssetDto.serialNumber } });
+    const serialNumber = createAssetDto.serialNumber.trim().toUpperCase();
+    const existing = await this.assetsRepository.findOne({ where: { serialNumber } });
     if (existing) {
       throw new ConflictException('Asset with this serial number already exists');
     }
+
+    let statusId = createAssetDto.statusId;
+    if (createAssetDto.assignedUserId) {
+      const statuses = await this.statusesService.findAll();
+      const available = statuses.find((status) => status.slug === 'available');
+      const assigned = statuses.find((status) => status.slug === 'assigned');
+      if (assigned && (!statusId || statusId === available?.id)) {
+        statusId = assigned.id;
+      }
+    }
+
     const asset = this.assetsRepository.create({
       ...createAssetDto,
+      serialNumber,
+      statusId,
       lastTransactionDate: new Date(),
     });
-    const saved = await this.assetsRepository.save(asset);
+    const saved = await this.assetsRepository.manager.transaction(async (manager) => {
+      const created = await manager.save(asset);
+      if (created.assignedUserId) {
+        await manager.save(Assignment, {
+          assetId: created.id,
+          userId: created.assignedUserId,
+          assignedAt: new Date(),
+        });
+      }
+      return created;
+    });
 
     // Log activity
-    this.activityLogs.log({
+    await this.activityLogs.log({
       action: 'asset_created',
       message: `Asset "${saved.name}" was added to inventory`,
       entityId: saved.id,
@@ -119,12 +153,14 @@ export class AssetsService {
       },
     });
 
-    // If initially assigned, create history
+    // If initially assigned, history is created in the same transaction above.
     if (saved.assignedUserId) {
-      await this.assignmentsRepository.save({
-        assetId: saved.id,
-        userId: saved.assignedUserId,
-        assignedAt: new Date()
+      await this.activityLogs.log({
+        action: 'asset_assigned',
+        message: `Asset "${saved.name}" assigned to user ${saved.assignedUserId}`,
+        entityId: saved.id,
+        entityName: saved.name,
+        secondaryId: saved.assignedUserId,
       });
     }
 
@@ -133,9 +169,14 @@ export class AssetsService {
   }
 
   async findAll(query: any): Promise<{ data: Asset[]; total: number; page: number; limit: number }> {
-    const page = parseInt(query.page) || 1;
-    const limit = parseInt(query.limit) || 10000;
-    const cacheKey = `assets_list_${JSON.stringify(query)}`;
+    const page = Math.max(parseInt(query.page, 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(query.limit, 10) || 1000, 1), 1000);
+    const normalizedQuery = { ...query, page, limit };
+    if (!normalizedQuery.assignedUserId && normalizedQuery.userId) {
+      normalizedQuery.assignedUserId = normalizedQuery.userId;
+    }
+    delete normalizedQuery.userId;
+    const cacheKey = `assets_list_${JSON.stringify(normalizedQuery)}`;
 
     const cachedData = await this.redisService.get(cacheKey);
     if (cachedData) {
@@ -148,16 +189,16 @@ export class AssetsService {
       .leftJoinAndSelect('asset.assignedUser', 'assignedUser')
       .leftJoinAndSelect('asset.status', 'status');
 
-    if (query.statusId) qb.andWhere('asset.statusId = :statusId', { statusId: query.statusId });
-    if (query.statusSlug) qb.andWhere('status.slug = :statusSlug', { statusSlug: query.statusSlug });
-    if (query.categoryId) qb.andWhere('asset.categoryId = :categoryId', { categoryId: query.categoryId });
-    if (query.locationId) qb.andWhere('asset.locationId = :locationId', { locationId: query.locationId });
-    if (query.assignedUserId) qb.andWhere('asset.assignedUserId = :assignedUserId', { assignedUserId: query.assignedUserId });
+    if (normalizedQuery.statusId) qb.andWhere('asset.statusId = :statusId', { statusId: normalizedQuery.statusId });
+    if (normalizedQuery.statusSlug) qb.andWhere('status.slug = :statusSlug', { statusSlug: normalizedQuery.statusSlug });
+    if (normalizedQuery.categoryId) qb.andWhere('asset.categoryId = :categoryId', { categoryId: normalizedQuery.categoryId });
+    if (normalizedQuery.locationId) qb.andWhere('asset.locationId = :locationId', { locationId: normalizedQuery.locationId });
+    if (normalizedQuery.assignedUserId) qb.andWhere('asset.assignedUserId = :assignedUserId', { assignedUserId: normalizedQuery.assignedUserId });
 
-    if (query.search) {
+    if (normalizedQuery.search) {
       qb.andWhere(
         '(asset.name ILIKE :search OR asset.serialNumber ILIKE :search OR assignedUser.name ILIKE :search OR category.name ILIKE :search OR location.name ILIKE :search OR status.name ILIKE :search OR asset.notes ILIKE :search)',
-        { search: `%${query.search}%` }
+        { search: `%${normalizedQuery.search}%` }
       );
     }
 
@@ -196,7 +237,7 @@ export class AssetsService {
   async findOne(id: string): Promise<Asset> {
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
     let asset: Asset | null = null;
-    const relations = ['category', 'location', 'assignedUser', 'assignments', 'assignments.user', 'maintenanceLogs', 'status'];
+    const relations = ['category', 'location', 'assignedUser', 'assignments', 'assignments.user', 'status'];
 
     if (isUuid) {
       asset = await this.assetsRepository.findOne({
@@ -205,12 +246,15 @@ export class AssetsService {
       });
     } else {
       asset = await this.assetsRepository.findOne({
-        where: [
-          { serialNumber: id },
-          { name: id }
-        ],
+        where: { serialNumber: id.trim().toUpperCase() },
         relations,
       });
+      if (!asset) {
+        asset = await this.assetsRepository.findOne({
+          where: { name: id.trim() },
+          relations,
+        });
+      }
     }
 
     if (!asset) {
@@ -223,8 +267,29 @@ export class AssetsService {
     return asset;
   }
 
+  async findBySerial(serialNumber: string): Promise<Asset> {
+    const normalized = serialNumber.trim().toUpperCase();
+    const asset = await this.assetsRepository.findOne({
+      where: { serialNumber: normalized },
+      relations: ['category', 'location', 'assignedUser', 'assignments', 'assignments.user', 'status'],
+    });
+    if (!asset) {
+      throw new NotFoundException(`Asset with serial number "${normalized}" not found`);
+    }
+    return asset;
+  }
+
   async update(id: string, updateAssetDto: UpdateAssetDto): Promise<Asset> {
     const asset = await this.findOne(id);
+    if (updateAssetDto.serialNumber !== undefined) {
+      updateAssetDto.serialNumber = updateAssetDto.serialNumber.trim().toUpperCase();
+      if (updateAssetDto.serialNumber !== asset.serialNumber) {
+        const duplicate = await this.assetsRepository.findOne({ where: { serialNumber: updateAssetDto.serialNumber } });
+        if (duplicate) {
+          throw new ConflictException('Asset with this serial number already exists');
+        }
+      }
+    }
     const oldName = asset.name || '';
     const oldSerial = asset.serialNumber || '';
     const oldStatus = asset.status?.name || 'Stock';
@@ -234,6 +299,10 @@ export class AssetsService {
     const oldNotes = (asset.notes || '').trim();
     const oldAssigneeId = asset.assignedUserId;
     const newAssigneeId = updateAssetDto.assignedUserId;
+    const isLaptop = (asset.category?.name || '').toLowerCase().includes('laptop');
+    if (isLaptop && oldAssigneeId && newAssigneeId && oldAssigneeId !== newAssigneeId) {
+      throw new ConflictException('An assigned laptop must be returned to stock before it can be transferred');
+    }
 
     return await this.assetsRepository.manager.transaction(async (transactionalEntityManager) => {
 
@@ -387,6 +456,11 @@ export class AssetsService {
       }
     }
 
+    await this.activityLogs.log({
+      action: 'asset_bulk_updated',
+      message: `${results.updated} assets updated`,
+      meta: { updated: results.updated, errorCount: results.errors.length },
+    });
     await this.invalidateCache();
     return results;
   }
@@ -406,18 +480,14 @@ export class AssetsService {
     }
 
     await this.assetsRepository.manager.transaction(async (transactionalEntityManager) => {
-      // 1. Delete all assignment history for this asset
+      await transactionalEntityManager.delete(AssetAttachment, { assetId: id });
       await transactionalEntityManager.delete(Assignment, { assetId: id });
-
-      // 2. Unassign from asset (redundant if deleting, but good for history)
       await transactionalEntityManager.update(Asset, id, { assignedUserId: null });
-
-      // 3. Hard Delete
       await transactionalEntityManager.delete(Asset, id);
     });
 
     // Log after successful delete
-    this.activityLogs.log({
+    await this.activityLogs.log({
       action: 'asset_deleted',
       message: `Asset "${asset.name}" was removed from inventory`,
       entityId: id,

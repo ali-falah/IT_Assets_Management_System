@@ -1,5 +1,6 @@
 import { createReducer, on } from '@ngrx/store';
 import * as AuthActions from './auth.actions';
+import { isValidJwt } from '../../utils/auth-token.util';
 
 export interface AuthState {
   user: any | null;
@@ -21,16 +22,18 @@ function getInitialUser(): any | null {
 function getInitialToken(): string | null {
   try {
     const token = typeof localStorage !== 'undefined' ? localStorage.getItem('token') : null;
-    if (!token || token === 'undefined' || token === 'null') return null;
+    if (!token || token === 'undefined' || token === 'null' || !isValidJwt(token)) return null;
     return token;
   } catch {
     return null;
   }
 }
 
+const initialToken = getInitialToken();
+
 export const initialState: AuthState = {
-  user: getInitialUser(),
-  token: getInitialToken(),
+  user: initialToken ? getInitialUser() : null,
+  token: initialToken,
   loading: false,
   error: null,
 };
@@ -43,6 +46,7 @@ export const authReducer = createReducer(
     user,
     token,
     loading: false,
+    error: null,
   })),
   on(AuthActions.loginFailure, (state, { error }) => ({
     ...state,
@@ -53,5 +57,7 @@ export const authReducer = createReducer(
     ...state,
     user: null,
     token: null,
+    loading: false,
+    error: null,
   }))
 );

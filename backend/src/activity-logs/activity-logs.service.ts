@@ -1,7 +1,10 @@
+import { Type } from 'class-transformer';
+import { IsDateString, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Assignment } from '../assignments/entities/assignment.entity';
+import { NotificationsService } from '../notifications/notifications.service';
+import { ActivityActor, ActivityContextService } from './activity-context';
 import { ActivityAction, ActivityLog } from './entities/activity-log.entity';
 
 export interface LogActivityDto {
@@ -17,14 +20,49 @@ export interface LogActivityDto {
 }
 
 export class ActivityLogsQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(1000)
   limit?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
   page?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
   search?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
   action?: string;
+
+  @IsOptional()
+  @IsIn(['all', 'assets', 'assignments', 'users', 'deletions'])
   category?: 'all' | 'assets' | 'assignments' | 'users' | 'deletions';
+
+  @IsOptional()
+  @IsDateString()
   startDate?: string;
+
+  @IsOptional()
+  @IsDateString()
   endDate?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
   entityId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
   actorId?: string;
 }
 
@@ -41,14 +79,20 @@ export class ActivityLogsService {
   constructor(
     @InjectRepository(ActivityLog)
     private repo: Repository<ActivityLog>,
-    @InjectRepository(Assignment)
-    private assignmentRepo: Repository<Assignment>,
+    private readonly notifications: NotificationsService,
+    private readonly activityContext: ActivityContextService,
   ) {}
 
   async log(dto: LogActivityDto): Promise<void> {
     try {
-      const entry = this.repo.create(dto);
+      const actor = this.activityContext.get();
+      const entry = this.repo.create({
+        ...dto,
+        actorId: dto.actorId ?? actor?.userId,
+        actorName: dto.actorName ?? actor?.name,
+      });
       await this.repo.save(entry);
+      await this.notifications.notifyForActivity(dto, actor);
     } catch (err: any) {
       // Never let logging crash the main flow
       console.error('[ActivityLog] Failed to write log:', err?.message);
@@ -124,42 +168,21 @@ export class ActivityLogsService {
       .where("log.action IN ('asset_assigned', 'asset_returned')")
       .getCount();
 
-    const assignmentsCount = await this.assignmentRepo.count();
-    const returnsCount = await this.assignmentRepo
-      .createQueryBuilder('a')
-      .where('a.returnedAt IS NOT NULL')
-      .getCount();
-
-    const assignmentEventsCount = Math.max(loggedAssignmentEvents, assignmentsCount + returnsCount);
-
     const userEventsCount = await this.repo
       .createQueryBuilder('log')
       .where("log.action LIKE 'user_%'")
       .getCount();
 
     const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const logsLast24h = await this.repo
+    const last24hCount = await this.repo
       .createQueryBuilder('log')
       .where('log.createdAt >= :yesterday', { yesterday })
       .getCount();
 
-    const assignmentsLast24h = await this.assignmentRepo
-      .createQueryBuilder('a')
-      .where('a.assignedAt >= :yesterday', { yesterday })
-      .getCount();
-
-    const returnsLast24h = await this.assignmentRepo
-      .createQueryBuilder('a')
-      .where('a.returnedAt >= :yesterday', { yesterday })
-      .getCount();
-
-    const last24hCount = logsLast24h + assignmentsLast24h + returnsLast24h;
-    const totalCount = logsTotalCount + (assignmentsCount + returnsCount);
-
     return {
-      totalCount,
+      totalCount: logsTotalCount,
       assetEventsCount,
-      assignmentEventsCount,
+      assignmentEventsCount: loggedAssignmentEvents,
       userEventsCount,
       last24hCount,
     };

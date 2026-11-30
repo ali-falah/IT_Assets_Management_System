@@ -1,7 +1,7 @@
 <div class="space-y-4 sm:space-y-6">
   <!-- Desktop Top Header Actions Projection -->
   <ng-template appPageHeaderActions>
-    <button routerLink="/assets/new"
+    <button *ngIf="permissions.canManageAssets" routerLink="/assets/new"
       class="bg-primary hover:bg-indigo-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 shadow-xs shadow-indigo-100 active:scale-95 cursor-pointer">
       <lucide-icon name="plus" [size]="14"></lucide-icon>
       <span>New Asset</span>
@@ -11,7 +11,7 @@
   <!-- Mobile Page Title Bar (Untouched for Mobile App) -->
   <div class="flex items-center justify-between md:hidden">
     <h1 class="text-xl font-bold text-slate-800">Dashboard</h1>
-    <button routerLink="/assets/new" class="bg-primary hover:bg-indigo-600 text-white px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center shadow-sm">
+    <button *ngIf="permissions.canManageAssets" routerLink="/assets/new" class="bg-primary hover:bg-indigo-600 text-white px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center shadow-sm">
       <lucide-icon name="plus" [size]="14" class="mr-1.5"></lucide-icon>
       New Asset
     </button>
@@ -40,7 +40,7 @@
       </div>
 
       <!-- Total Users -->
-      <div routerLink="/users" class="bg-white rounded-xl shadow-sm border border-slate-100 p-5 hover:shadow-md hover:border-primary/20 transition-all cursor-pointer group">
+      <div *ngIf="permissions.canViewUsers" routerLink="/users" class="bg-white rounded-xl shadow-sm border border-slate-100 p-5 hover:shadow-md hover:border-primary/20 transition-all cursor-pointer group">
         <p class="text-sm font-medium text-slate-500">Total Users</p>
         <h3 class="text-2xl font-bold text-slate-800 mt-1 group-hover:text-primary transition-colors">{{ totalUsers }}</h3>
         <div class="mt-2 flex items-center">
@@ -273,7 +273,6 @@
         </div>
       </div>
     </div>
-
   </ng-container>
 </div>
 

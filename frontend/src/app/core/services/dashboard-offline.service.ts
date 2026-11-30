@@ -15,7 +15,6 @@ export class DashboardOfflineService {
       return {
         kpi: { total: 0, byStatus: [] },
         byCategory: [],
-        expiringWarranties: [],
         recentActivity: []
       } as DashboardStats;
     }

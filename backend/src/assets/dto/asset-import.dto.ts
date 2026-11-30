@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class AssetImportDto {
@@ -8,6 +9,7 @@ export class AssetImportDto {
   name: string;
 
   @ApiProperty()
+  @Transform(({ value }) => typeof value === 'string' ? value.trim().toUpperCase() : value)
   @IsString()
   @IsNotEmpty()
   serialNumber: string;

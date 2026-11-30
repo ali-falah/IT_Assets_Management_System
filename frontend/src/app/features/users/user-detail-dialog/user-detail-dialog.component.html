@@ -40,7 +40,7 @@
               class="px-4 py-4 text-sm font-medium border-b-2 border-transparent transition-all hover:text-primary flex-shrink-0">
         History
       </button>
-      <button (click)="activeTab = 'edit'" 
+      <button *ngIf="permissions.isAdmin" (click)="activeTab = 'edit'"
               [class.text-primary]="activeTab === 'edit'"
               [class.border-primary]="activeTab === 'edit'"
               class="px-4 py-4 text-sm font-medium border-b-2 border-transparent transition-all hover:text-primary flex-shrink-0">
@@ -170,7 +170,7 @@
         </div>
 
         <!-- Edit Tab -->
-        <div *ngIf="activeTab === 'edit'" class="animate-in fade-in duration-300">
+        <div *ngIf="activeTab === 'edit' && permissions.isAdmin" class="animate-in fade-in duration-300">
           <form [formGroup]="userForm" (ngSubmit)="onSubmit()" class="space-y-4">
             <div>
               <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5">Full Name</label>

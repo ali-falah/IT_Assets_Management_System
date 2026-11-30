@@ -18,7 +18,7 @@ export class User {
 
 
 
-  @Column({ type: 'varchar', nullable: true })
+  @Column({ type: 'varchar', nullable: true, select: false })
   @Exclude()
   passwordHash?: string | null;
 

@@ -11,17 +11,21 @@ import { environment } from '../../../../environments/environment';
 import { AssetService } from '../../../core/services/asset.service';
 import { Category, Location, MasterDataService, Status } from '../../../core/services/master-data.service';
 import { User, UserService } from '../../../core/services/user.service';
+import { PermissionsService } from '../../../core/services/permissions.service';
 import { SearchableSelectComponent } from '../../../shared/components/searchable-select/searchable-select.component';
 import { ConfirmationModalComponent } from '../../../shared/components/confirmation-modal/confirmation-modal.component';
+import { DIRECT_LAPTOP_TRANSFER_MESSAGE, isDirectLaptopTransfer, isLaptopAssignmentFromStock, isLaptopCategory } from '../../../core/utils/asset-rules';
 import { PageHeaderService } from '../../../core/services/page-header.service';
 import { PageHeaderActionsDirective } from '../../../shared/directives/page-header-actions.directive';
+import { AssetAttachmentsComponent } from '../../../shared/components/asset-attachments/asset-attachments.component';
+import { AuthenticatedAssetImageComponent } from '../../../shared/components/authenticated-asset-image/authenticated-asset-image.component';
 
 const DRAFT_KEY = 'asset_form_draft';
 
 @Component({
   selector: 'app-asset-form',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, RouterModule, LucideAngularModule, SearchableSelectComponent, ConfirmationModalComponent, PageHeaderActionsDirective],
+  imports: [CommonModule, ReactiveFormsModule, RouterModule, LucideAngularModule, SearchableSelectComponent, ConfirmationModalComponent, PageHeaderActionsDirective, AssetAttachmentsComponent, AuthenticatedAssetImageComponent],
   templateUrl: './asset-form.component.html',
   styleUrls: ['./asset-form.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -39,6 +43,7 @@ export class AssetFormComponent implements OnInit, OnDestroy {
   private http = inject(HttpClient);
   private cdr = inject(ChangeDetectorRef);
   private ngZone = inject(NgZone);
+  readonly permissions = inject(PermissionsService);
 
   assetForm!: FormGroup;
   isEditMode = false;
@@ -55,7 +60,7 @@ export class AssetFormComponent implements OnInit, OnDestroy {
   fullAsset: any | null = null;
   showLaptopWarningModal = false;
   pendingSubmission: any = null;
-  laptopWarningMessage = 'This employee already has a laptop assigned. Do you want to proceed?';
+  laptopWarningMessage = '';
 
   // Draft auto-save
   draftInfo: { savedAt: Date; data: any } | null = null;
@@ -300,6 +305,7 @@ export class AssetFormComponent implements OnInit, OnDestroy {
 
   /** Navigate to /assets/new pre-filled with current asset's data (minus serial) */
   duplicateAsset() {
+    if (!this.permissions.canManageAssets) return;
     const raw = this.assetForm.getRawValue();
     this.router.navigate(['/assets/new'], {
       state: {
@@ -332,6 +338,7 @@ export class AssetFormComponent implements OnInit, OnDestroy {
   }
 
   async onSubmit(navigateAfterSave: boolean = true) {
+    if (!this.permissions.canManageAssets) return;
     if (this.assetForm.invalid) {
       this.assetForm.markAllAsTouched();
       return;
@@ -345,94 +352,45 @@ export class AssetFormComponent implements OnInit, OnDestroy {
       formValue.serialNumber = formValue.serialNumber.trim().toUpperCase();
     }
 
-    const category = this.categories.find(c => c.id === formValue.categoryId);
-    const catName = category?.name?.toLowerCase() || '';
-    const isLaptop = catName === 'laptop' || catName === 'laptops' || catName.includes('laptop');
-    const newUserId = formValue.assignedUserId;
-    const newUserName = this.users.find(u => u.id === newUserId)?.name || 'Unassigned';
-
-    // Case A: Block direct transfer of an in-use laptop
-    if (this.isEditMode && this.fullAsset) {
-      const oldUserId = this.fullAsset.assignedUserId;
-      const oldUserName = this.users.find(u => u.id === oldUserId)?.name || 'Unassigned';
-      
-      if (isLaptop && oldUserId && newUserId && newUserId !== oldUserId) {
-        this.loading = true;
-        this.cdr.markForCheck();
-        this.assetService.getAssets({ assignedUserId: newUserId }).subscribe({
-          next: (res: any) => {
-            this.ngZone.run(() => {
-              this.loading = false;
-              const existingLaptop = res.data.find((a: any) => 
-                a.id !== this.assetId && 
-                (a.category?.name?.toLowerCase() === 'laptop' || 
-                 a.category?.name?.toLowerCase() === 'laptops' || 
-                 a.category?.name?.toLowerCase().includes('laptop'))
-              );
-              if (existingLaptop) {
-                this.notifyError(
-                  `This laptop is currently assigned to ${oldUserName} and must be returned to stock before transferring. Additionally, ${newUserName} already has a laptop assigned with serial ${existingLaptop.serialNumber || 'N/A'}.`,
-                  'Transfer Blocked',
-                  { timeOut: 8000 }
-                );
-              } else {
-                this.notifyError(
-                  `This laptop is currently assigned to ${oldUserName} and must be returned to stock before transferring.`,
-                  'Transfer Blocked',
-                  { timeOut: 6000 }
-                );
-              }
-              this.cdr.markForCheck();
-            });
-          },
-          error: () => {
-            this.ngZone.run(() => {
-              this.loading = false;
-              this.notifyError(`This laptop is currently assigned to ${oldUserName} and must be returned to stock before transferring.`);
-              this.cdr.markForCheck();
-            });
-          }
-        });
-        return;
-      }
+    const assignmentAsset = {
+      assignedUserId: this.fullAsset?.assignedUserId || null,
+      category: { name: this.categories.find(category => category.id === formValue.categoryId)?.name }
+    };
+    if (isDirectLaptopTransfer(assignmentAsset, formValue.assignedUserId)) {
+      this.notifyError(DIRECT_LAPTOP_TRANSFER_MESSAGE, 'Transfer Blocked', { timeOut: 6000 });
+      return;
     }
-
-    // Case B: Normal assignment flow (laptop is in stock / unassigned)
-    if (isLaptop && newUserId) {
+    if (isLaptopAssignmentFromStock(assignmentAsset, formValue.assignedUserId)) {
       this.loading = true;
       this.cdr.markForCheck();
-      this.assetService.getAssets({ assignedUserId: newUserId }).subscribe({
+      this.assetService.getAssets({ assignedUserId: formValue.assignedUserId }).subscribe({
         next: (res: any) => {
           this.ngZone.run(() => {
-            const existingLaptop = res.data.find((a: any) => 
-              a.id !== this.assetId && 
-              (a.category?.name?.toLowerCase() === 'laptop' || 
-               a.category?.name?.toLowerCase() === 'laptops' || 
-               a.category?.name?.toLowerCase().includes('laptop'))
-            );
+            this.loading = false;
+            const existingLaptop = res.data.find((asset: any) => asset.id !== this.assetId && isLaptopCategory(asset.category?.name));
             if (existingLaptop) {
               this.pendingSubmission = formValue;
               this.laptopWarningMessage = `This employee already has a laptop assigned (Serial: ${existingLaptop.serialNumber || 'N/A'}). Do you want to proceed?`;
               this.showLaptopWarningModal = true;
-              this.loading = false;
-              this.cdr.markForCheck();
             } else {
               this.executeFormSubmit(formValue);
             }
+            this.cdr.markForCheck();
           });
         },
-        error: () => {
-          this.ngZone.run(() => {
-            this.executeFormSubmit(formValue);
-          });
-        }
+        error: () => this.ngZone.run(() => {
+          this.loading = false;
+          this.executeFormSubmit(formValue);
+          this.cdr.markForCheck();
+        })
       });
-    } else {
-      this.executeFormSubmit(formValue);
+      return;
     }
-  }
 
+    this.executeFormSubmit(formValue);
+  }
   async executeFormSubmit(formValue: any) {
+    if (!this.permissions.canManageAssets) return;
     const navigateAfterSave = formValue.__navigateAfterSave !== false;
     delete formValue.__navigateAfterSave;
 
@@ -444,6 +402,9 @@ export class AssetFormComponent implements OnInit, OnDestroy {
         if (uploadedUrl) {
           formValue.imageUrl = uploadedUrl;
         }
+      }
+      if (!formValue.imageUrl && this.imageUrl) {
+        formValue.imageUrl = this.imageUrl;
       }
 
       if (this.isEditMode && this.assetId) {
@@ -466,31 +427,30 @@ export class AssetFormComponent implements OnInit, OnDestroy {
           this.router.navigate(['/assets', created.id, 'edit']);
         }
       }
-    } catch (error) {
-      this.notifyError(this.isEditMode ? 'Failed to update asset' : 'Failed to create asset');
+    } catch (error: any) {
+      this.notifyError(error?.error?.message || (this.isEditMode ? 'Failed to update asset' : 'Failed to create asset'));
     } finally {
       this.loading = false;
       this.cdr.markForCheck();
     }
   }
 
-  confirmLaptopAssignment() {
+  confirmLaptopAssignment(): void {
     this.showLaptopWarningModal = false;
-    this.cdr.markForCheck();
     if (this.pendingSubmission) {
       this.executeFormSubmit(this.pendingSubmission);
       this.pendingSubmission = null;
     }
   }
 
-  cancelLaptopAssignment() {
+  cancelLaptopAssignment(): void {
     this.showLaptopWarningModal = false;
-    this.cdr.markForCheck();
     this.pendingSubmission = null;
     this.notifyInfo('Assignment cancelled');
   }
 
   createNewCategory(name: string) {
+    if (!this.permissions.canManageSettings) return;
     this.masterDataService.createCategory({ name }).subscribe({
       next: (category) => {
         this.categories = [...this.categories, category];
@@ -502,6 +462,7 @@ export class AssetFormComponent implements OnInit, OnDestroy {
   }
 
   createNewLocation(name: string) {
+    if (!this.permissions.canManageSettings) return;
     this.masterDataService.createLocation({ name }).subscribe({
       next: (location) => {
         this.locations = [...this.locations, location];
