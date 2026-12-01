@@ -115,6 +115,18 @@ export class AssetService {
     );
   }
 
+  getAssetBySerial(serialNumber: string): Observable<Asset> {
+    const serial = serialNumber.trim().toUpperCase();
+    return this.http.get<any>(`${this.apiUrl}/serial/${encodeURIComponent(serial)}`).pipe(
+      map(res => (res && res.data ? res.data : res)),
+      withOfflineFallback(async () => {
+        const cached = (await this.assetOffline.getAll()).find(a => a.serialNumber === serial);
+        if (!cached) throw { status: 404 };
+        return cached;
+      })
+    );
+  }
+
   createAsset(asset: Partial<Asset>): Observable<Asset> {
     return this.http.post<any>(this.apiUrl, asset).pipe(
       map(res => (res && res.data ? res.data : res)),

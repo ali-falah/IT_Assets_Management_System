@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject, OnInit, ChangeDetectorRef, NgZone, OnDestroy } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, OnInit, ChangeDetectorRef, NgZone } from '@angular/core';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
 import { BarcodeFormat } from '@zxing/library';
@@ -12,18 +12,22 @@ import { Location, MasterDataService, Status } from '../../core/services/master-
 import { OfflineManagerService } from '../../core/services/offline-manager.service';
 import { UserService } from '../../core/services/user.service';
 import { PermissionsService } from '../../core/services/permissions.service';
+import { PlatformService } from '../../core/services/platform.service';
+import { isLaptopCategory } from '../../core/utils/asset-rules';
+import { getCategoryTone } from '../../core/utils/category-colors';
+import { ConfirmationModalComponent } from '../../shared/components/confirmation-modal/confirmation-modal.component';
 import { SearchableSelectComponent } from '../../shared/components/searchable-select/searchable-select.component';
 import { AuthenticatedAssetImageComponent } from '../../shared/components/authenticated-asset-image/authenticated-asset-image.component';
 
 @Component({
   selector: 'app-scanner',
   standalone: true,
-  imports: [CommonModule, RouterModule, LucideAngularModule, ZXingScannerModule, SearchableSelectComponent, FormsModule, ReactiveFormsModule, AuthenticatedAssetImageComponent],
+  imports: [CommonModule, RouterModule, LucideAngularModule, ZXingScannerModule, SearchableSelectComponent, FormsModule, ReactiveFormsModule, AuthenticatedAssetImageComponent, ConfirmationModalComponent],
   templateUrl: './scanner.component.html',
   styleUrls: ['./scanner.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class ScannerComponent implements OnInit, OnDestroy {
+export class ScannerComponent implements OnInit {
   private assetService = inject(AssetService);
   private userService = inject(UserService);
   private masterDataService = inject(MasterDataService);
@@ -32,11 +36,13 @@ export class ScannerComponent implements OnInit, OnDestroy {
   private offlineManager = inject(OfflineManagerService);
   private cdr = inject(ChangeDetectorRef);
   private ngZone = inject(NgZone);
+  private platform = inject(PlatformService);
   readonly permissions = inject(PermissionsService);
 
   isOffline$ = this.offlineManager.getOnlineStatus().pipe(map(online => !online));
 
   hasPermission = true;
+  cameraError: 'insecure-context' | 'unsupported' | 'permission-denied' | 'not-found' | 'unavailable' | null = null;
   cameras: MediaDeviceInfo[] = [];
   currentDevice: MediaDeviceInfo | undefined = undefined;
   scannerEnabled = true;
@@ -53,13 +59,9 @@ export class ScannerComponent implements OnInit, OnDestroy {
   formatsEnabled: BarcodeFormat[] = [
     BarcodeFormat.CODE_128,
     BarcodeFormat.CODE_39,
-    BarcodeFormat.CODE_93,
-    BarcodeFormat.CODABAR,
     BarcodeFormat.EAN_13,
     BarcodeFormat.EAN_8,
     BarcodeFormat.UPC_A,
-    BarcodeFormat.UPC_E,
-    BarcodeFormat.ITF,
     BarcodeFormat.QR_CODE,
     BarcodeFormat.DATA_MATRIX
   ];
@@ -91,6 +93,10 @@ export class ScannerComponent implements OnInit, OnDestroy {
 
   employees: any[] = [];
   selectedEmployeeId: string | null = null;
+  batchEmployeeId: string | null = null;
+  pendingBulkEmployeeId: string | null = null;
+  showLaptopWarningModal = false;
+  laptopWarningMessage = '';
   isActionLoading = false;
 
   private audioCtx: AudioContext | null = null;
@@ -104,24 +110,22 @@ export class ScannerComponent implements OnInit, OnDestroy {
     this.loadEmployees();
     this.loadStatuses();
     this.loadLocations();
-    this.initCamera();
-  }
 
-  private initCamera() {
-    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
-        .then((stream) => {
-          this.hasPermission = true;
-          this.cdr.detectChanges();
-          stream.getTracks().forEach(t => t.stop());
-        })
-        .catch((err) => {
-          console.warn('Initial camera query:', err);
-        });
+    const secureContext = typeof window !== 'undefined' && window.isSecureContext;
+    const hasCameraApi = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
+    if (!secureContext) {
+      this.cameraError = 'insecure-context';
+      this.hasPermission = false;
+      this.scannerEnabled = false;
+    } else if (!hasCameraApi) {
+      this.cameraError = 'unsupported';
+      this.hasPermission = false;
+      this.scannerEnabled = false;
+    } else if (!this.platform.isTauri && window.matchMedia?.('(pointer: coarse)').matches) {
+      // Mobile browsers commonly require camera access to start from a user gesture.
+      this.scannerEnabled = false;
     }
   }
-
-  ngOnDestroy() {}
 
   loadLocations() {
     this.masterDataService.getLocations().subscribe(res => {
@@ -152,7 +156,11 @@ export class ScannerComponent implements OnInit, OnDestroy {
   }
 
   toggleScanner() {
-    this.scannerEnabled = !this.scannerEnabled;
+    if (this.scannerEnabled) {
+      this.scannerEnabled = false;
+    } else {
+      this.requestPermission();
+    }
     if (this.scannerEnabled) {
       this.isScanningPaused = false;
     }
@@ -180,30 +188,33 @@ export class ScannerComponent implements OnInit, OnDestroy {
   searchAsset(term: string) {
     this.loading = !this.batchMode;
     const normalizedTerm = term.trim().toUpperCase();
-    this.assetService.getAssets({ search: normalizedTerm }).subscribe({
-      next: (res) => {
-        if (res.data.length > 0) {
-          const asset = res.data[0];
-          this.playBeep('success');
-          this.triggerFlash('success');
-          this.triggerHaptic('success');
+    this.assetService.getAssetBySerial(normalizedTerm).subscribe({
+      next: (asset) => {
+        this.playBeep('success');
+        this.triggerFlash('success');
+        this.triggerHaptic('success');
 
-          if (this.batchMode) {
-            const exists = this.batchAssets.some(a => a.id === asset.id);
-            if (!exists) {
-              this.batchAssets.unshift(asset);
-              this.toastr.success(`Added: ${asset.name}`);
-            } else {
-              this.toastr.warning('Asset already in batch');
-            }
-            this.resumeScanning();
+        if (this.batchMode) {
+          const exists = this.batchAssets.some(a => a.id === asset.id);
+          if (!exists) {
+            this.batchAssets.unshift(asset);
+            this.toastr.success(`Added: ${asset.name}`);
           } else {
-            this.scannedAsset = asset;
-            this.selectedEmployeeId = asset.assignedUserId || null;
-            this.selectedLocationId = asset.locationId || null;
-            this.selectedStatusId = asset.statusId || null;
+            this.toastr.warning('Asset already in batch');
           }
+          this.resumeScanning();
         } else {
+          this.scannedAsset = asset;
+          this.selectedEmployeeId = asset.assignedUserId || null;
+          this.selectedLocationId = asset.locationId || null;
+          this.selectedStatusId = asset.statusId || null;
+        }
+        this.loading = false;
+        this.cdr.detectChanges();
+      },
+      error: (err) => {
+        this.loading = false;
+        if (err?.status === 404) {
           this.playBeep('error');
           this.triggerFlash('error');
           this.triggerHaptic('error');
@@ -214,17 +225,13 @@ export class ScannerComponent implements OnInit, OnDestroy {
             this.notFoundCode = normalizedTerm;
             this.isScanningPaused = true;
           }
-        }
-        this.loading = false;
-        this.cdr.detectChanges();
-      },
-      error: () => {
-        this.toastr.error('Error searching for asset');
-        this.loading = false;
-        if (this.batchMode) {
-          this.resumeScanning();
         } else {
-          this.isScanningPaused = false;
+          this.toastr.error('Error searching for asset');
+          if (this.batchMode) {
+            this.resumeScanning();
+          } else {
+            this.isScanningPaused = false;
+          }
         }
         this.cdr.detectChanges();
       }
@@ -235,7 +242,7 @@ export class ScannerComponent implements OnInit, OnDestroy {
     setTimeout(() => {
       this.isScanningPaused = false;
       this.cdr.detectChanges();
-    }, 2000);
+    }, 1000);
   }
 
   private triggerFlash(type: 'success' | 'error') {
@@ -294,47 +301,86 @@ export class ScannerComponent implements OnInit, OnDestroy {
   }
 
   bulkAssign() {
-    if (!this.permissions.canManageAssets || !this.selectedEmployeeId || this.batchAssets.length === 0 || !this.assignedStatusId) return;
+    if (!this.permissions.canManageAssets || !this.batchEmployeeId || this.batchAssets.length === 0 || !this.assignedStatusId) return;
+    const employeeId = this.batchEmployeeId;
+    const laptops = this.batchAssets.filter(a => isLaptopCategory(a.category?.name));
+    if (laptops.length === 0) {
+      this.executeBulkAssign(employeeId);
+      return;
+    }
+
+    const batchIds = this.batchAssets.map(a => a.id);
+    this.assetService.getAssets({ assignedUserId: employeeId }).subscribe({
+      next: (res) => {
+        const existing = res.data.find(a => !batchIds.includes(a.id) && isLaptopCategory(a.category?.name));
+        if (existing) {
+          this.pendingBulkEmployeeId = employeeId;
+          this.laptopWarningMessage = `This employee already has a laptop assigned (Serial: ${existing.serialNumber || 'N/A'}). Do you want to proceed?`;
+          this.showLaptopWarningModal = true;
+          this.cdr.detectChanges();
+        } else {
+          this.executeBulkAssign(employeeId);
+        }
+      },
+      error: () => this.executeBulkAssign(employeeId)
+    });
+  }
+
+  confirmBulkLaptopAssignment() {
+    this.showLaptopWarningModal = false;
+    if (this.pendingBulkEmployeeId) {
+      this.executeBulkAssign(this.pendingBulkEmployeeId);
+    }
+    this.pendingBulkEmployeeId = null;
+  }
+
+  cancelBulkLaptopAssignment() {
+    this.showLaptopWarningModal = false;
+    this.pendingBulkEmployeeId = null;
+    this.toastr.info('Assignment cancelled');
+  }
+
+  private executeBulkAssign(employeeId: string) {
+    this.runBulkUpdate({ assignedUserId: employeeId, statusId: this.assignedStatusId || undefined }, 'assigned');
+  }
+
+  bulkReturn() {
+    if (!this.permissions.canManageAssets || this.batchAssets.length === 0 || !this.availableStatusId) return;
+    this.runBulkUpdate({ assignedUserId: null, statusId: this.availableStatusId || undefined }, 'returned to stock');
+  }
+
+  private runBulkUpdate(data: any, actionLabel: string) {
     this.isActionLoading = true;
     const ids = this.batchAssets.map(a => a.id);
-    this.assetService.bulkUpdateAssets(ids, {
-      assignedUserId: this.selectedEmployeeId,
-      statusId: this.assignedStatusId || undefined
-    }).subscribe({
-      next: () => {
-        this.toastr.success(`Assigned ${ids.length} assets successfully`);
-        this.clearBatch();
+    this.assetService.bulkUpdateAssets(ids, data).subscribe({
+      next: (res: any) => {
+        const result = res?.data ?? res;
+        const failed: string[] = result?.errors || [];
+        const updated = result?.updated ?? ids.length - failed.length;
+        if (failed.length === 0) {
+          this.toastr.success(`${updated} assets ${actionLabel}`);
+          this.clearBatch();
+        } else {
+          this.toastr.warning(`${updated} assets ${actionLabel}, ${failed.length} failed. ${failed[0]}`, '', { timeOut: 8000 });
+          this.batchAssets = this.batchAssets.filter(a => failed.some(f => f.includes(a.id)));
+        }
         this.isActionLoading = false;
         this.cdr.detectChanges();
       },
-      error: () => {
-        this.toastr.error('Bulk assignment failed');
+      error: (err) => {
+        this.toastr.error(err?.error?.message || `Bulk update failed`);
         this.isActionLoading = false;
         this.cdr.detectChanges();
       }
     });
   }
 
-  bulkReturn() {
-    if (!this.permissions.canManageAssets || this.batchAssets.length === 0 || !this.availableStatusId) return;
-    this.isActionLoading = true;
-    const ids = this.batchAssets.map(a => a.id);
-    this.assetService.bulkUpdateAssets(ids, {
-      assignedUserId: null,
-      statusId: this.availableStatusId || undefined
-    }).subscribe({
-      next: () => {
-        this.toastr.success(`Returned ${ids.length} assets to stock`);
-        this.clearBatch();
-        this.isActionLoading = false;
-        this.cdr.detectChanges();
-      },
-      error: () => {
-        this.toastr.error('Bulk return failed');
-        this.isActionLoading = false;
-        this.cdr.detectChanges();
-      }
-    });
+  categoryBoxClass(asset: Asset): string {
+    return getCategoryTone(asset.category?.color).box;
+  }
+
+  categoryIconClass(asset: Asset): string {
+    return getCategoryTone(asset.category?.color).icon;
   }
 
   onTorchCompatible(event: boolean) {
@@ -347,14 +393,26 @@ export class ScannerComponent implements OnInit, OnDestroy {
 
   onPermissionResponse(result: boolean) {
     this.hasPermission = result;
+    this.cameraError = result ? null : 'permission-denied';
     this.cdr.detectChanges();
   }
 
   requestPermission() {
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      this.cameraError = 'insecure-context';
+      this.hasPermission = false;
+      this.scannerEnabled = false;
+      this.cdr.detectChanges();
+      return;
+    }
+
     if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
+      navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      })
         .then((stream) => {
           this.hasPermission = true;
+          this.cameraError = null;
           this.scannerEnabled = true;
           this.cdr.detectChanges();
           stream.getTracks().forEach(t => t.stop());
@@ -362,13 +420,40 @@ export class ScannerComponent implements OnInit, OnDestroy {
         .catch(err => {
           console.error('Camera permission request failed:', err);
           this.hasPermission = false;
+          this.cameraError = this.cameraErrorFor(err);
           this.cdr.detectChanges();
-          this.toastr.error('Camera permission was denied. Please allow camera access in device settings.');
+          if (this.cameraError === 'permission-denied') {
+            this.toastr.error('Camera access was denied. Allow camera access for this site in your browser settings.');
+          } else if (this.cameraError === 'not-found') {
+            this.toastr.error('No camera was found on this device.');
+          } else if (this.cameraError === 'unavailable') {
+            this.toastr.error('The camera is busy or unavailable. Close other apps using it and try again.');
+          }
         });
     } else {
-      this.hasPermission = true;
-      this.scannerEnabled = true;
+      this.hasPermission = false;
+      this.cameraError = 'unsupported';
+      this.scannerEnabled = false;
       this.cdr.detectChanges();
+    }
+  }
+
+  private cameraErrorFor(error: any): 'insecure-context' | 'unsupported' | 'permission-denied' | 'not-found' | 'unavailable' {
+    if (typeof window !== 'undefined' && !window.isSecureContext) return 'insecure-context';
+    switch (error?.name) {
+      case 'NotAllowedError':
+      case 'PermissionDeniedError':
+      case 'SecurityError':
+        return 'permission-denied';
+      case 'NotFoundError':
+      case 'DevicesNotFoundError':
+        return 'not-found';
+      case 'NotReadableError':
+      case 'TrackStartError':
+      case 'AbortError':
+        return 'unavailable';
+      default:
+        return 'unsupported';
     }
   }
 
