@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsNotEmpty, IsOptional, IsString, IsUUID } from 'class-validator';
+import { IsBoolean, IsNotEmpty, IsOptional, IsString, IsUUID } from 'class-validator';
 
 export class CreateAssetDto {
   @ApiProperty()
@@ -43,4 +43,29 @@ export class CreateAssetDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @ApiPropertyOptional({ description: 'Used on delivery documents' })
+  @IsOptional()
+  @IsString()
+  manufacturer?: string;
+
+  @ApiPropertyOptional({ description: 'Used on delivery documents' })
+  @IsOptional()
+  @IsString()
+  model?: string;
+
+  @ApiPropertyOptional({ description: 'Used on delivery documents' })
+  @IsOptional()
+  @IsString()
+  deviceName?: string;
+
+  @ApiPropertyOptional({ description: 'Used on delivery documents' })
+  @IsOptional()
+  @IsBoolean()
+  chargerIncluded?: boolean;
+
+  @ApiPropertyOptional({ description: 'Accessories delivered with the asset' })
+  @IsOptional()
+  @IsString()
+  accessories?: string;
 }

@@ -1,0 +1,71 @@
+<app-dialog title="Generate Delivery Document"
+  subtitle="Fill in the delivery details. Leave a field blank to use the value already saved on the asset."
+  icon="file-plus" maxWidth="2xl"
+  [primaryButtonText]="generating ? 'Generating...' : 'Generate PDF'"
+  [primaryButtonLoading]="generating" [primaryButtonDisabled]="!canSubmit"
+  tertiaryButtonText="Preview PDF" [tertiaryButtonLoading]="previewing"
+  [tertiaryButtonDisabled]="generating" (tertiaryAction)="preview()"
+  (close)="close.emit()" (primaryAction)="generate()">
+
+  <div *ngIf="!asset && assetOptions.length > 1" class="space-y-1">
+    <label class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Asset</label>
+    <app-searchable-select [items]="assetOptions" placeholder="Select an assigned asset"
+      [ngModel]="selectedAssetId" (ngModelChange)="selectedAssetId = $event; onAssetChange()" label="Asset">
+    </app-searchable-select>
+  </div>
+
+  <div *ngIf="selectedAsset" class="p-3 bg-slate-50 border border-slate-200 rounded-xl">
+    <p class="text-xs font-bold text-slate-800">{{ selectedAsset.name }}</p>
+    <p class="text-[11px] text-slate-500 font-mono mt-0.5">{{ selectedAsset.serialNumber }}</p>
+    <p class="text-[11px] text-slate-500 mt-1">
+      {{ selectedEmployee?.name || 'No employee' }}
+      <span *ngIf="selectedEmployee?.employeeId"> · {{ selectedEmployee.employeeId }}</span>
+      <span *ngIf="selectedEmployee?.department"> · {{ selectedEmployee.department }}</span>
+    </p>
+  </div>
+
+  <div *ngIf="selectedAsset" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+    <div class="space-y-1">
+      <label class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Employee name (printed)</label>
+      <input [(ngModel)]="form.employeeName" placeholder="Assigned employee name"
+        class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
+    </div>
+    <div class="space-y-1">
+      <label class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">IT Department Representative Name</label>
+      <input [(ngModel)]="form.itRepresentativeName" placeholder="Template representative"
+        class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
+    </div>
+    <p class="sm:col-span-2 text-[10px] text-slate-400 -mt-1">These names print in the signature section. Leave them blank to use the assigned employee and the saved template representative.</p>
+    <div class="space-y-1">
+      <label class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Manufacturer</label>
+      <input [(ngModel)]="form.manufacturer" placeholder="e.g. Dell"
+        class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
+    </div>
+    <div class="space-y-1">
+      <label class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Brand / Model</label>
+      <input [(ngModel)]="form.model" placeholder="e.g. Latitude 7480"
+        class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
+    </div>
+    <div class="space-y-1">
+      <label class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Device Name</label>
+      <input [(ngModel)]="form.deviceName" placeholder="ICCE-L-..."
+        class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
+    </div>
+    <div class="space-y-1">
+      <label class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Delivery Date</label>
+      <input type="date" [(ngModel)]="form.deliveryDate"
+        class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
+    </div>
+    <div class="sm:col-span-2 flex items-center gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
+      <input id="generate-charger-included" type="checkbox" [(ngModel)]="form.chargerIncluded"
+        class="w-4 h-4 text-primary border-slate-300 rounded focus:ring-primary">
+      <label for="generate-charger-included" class="text-xs font-semibold text-slate-700">Power charger included</label>
+    </div>
+    <div class="sm:col-span-2 space-y-1">
+      <label class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Other / Accessories</label>
+      <textarea [(ngModel)]="form.accessories" rows="2"
+        placeholder="e.g. Mouse, keyboard, 2 monitors, dock"
+        class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs outline-none resize-none focus:ring-2 focus:ring-primary/20 focus:border-primary"></textarea>
+    </div>
+  </div>
+</app-dialog>

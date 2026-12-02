@@ -14,7 +14,8 @@ export interface User {
   email?: string;
   role: UserRole;
   isActive: boolean;
-  department?: string;
+  employeeId?: string | null;
+  department?: string | null;
   assets?: any[];
   assignments?: any[];
   createdAt?: string;

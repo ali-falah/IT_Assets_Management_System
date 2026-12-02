@@ -283,6 +283,19 @@
         class="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none">
     </div>
 
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div>
+        <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">Employee ID</label>
+        <input type="text" [(ngModel)]="newUser.employeeId" placeholder="e.g. 1042"
+          class="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none">
+      </div>
+      <div>
+        <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">Department</label>
+        <input type="text" [(ngModel)]="newUser.department" placeholder="e.g. RE"
+          class="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none">
+      </div>
+    </div>
+
     <div>
       <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">System Role</label>
       <select [(ngModel)]="newUser.roleId"

@@ -40,6 +40,12 @@
               class="px-4 py-4 text-sm font-medium border-b-2 border-transparent transition-all hover:text-primary flex-shrink-0">
         History
       </button>
+      <button *ngIf="permissions.canManageAssets" (click)="activeTab = 'documents'"
+              [class.text-primary]="activeTab === 'documents'"
+              [class.border-primary]="activeTab === 'documents'"
+              class="px-4 py-4 text-sm font-medium border-b-2 border-transparent transition-all hover:text-primary flex-shrink-0">
+        Documents
+      </button>
       <button *ngIf="permissions.isAdmin" (click)="activeTab = 'edit'"
               [class.text-primary]="activeTab === 'edit'"
               [class.border-primary]="activeTab === 'edit'"
@@ -169,6 +175,11 @@
           </div>
         </div>
 
+        <!-- Documents Tab -->
+        <div *ngIf="activeTab === 'documents'" class="animate-in fade-in duration-300">
+          <app-document-list [employee]="user" [assets]="user.assets || []"></app-document-list>
+        </div>
+
         <!-- Edit Tab -->
         <div *ngIf="activeTab === 'edit' && permissions.isAdmin" class="animate-in fade-in duration-300">
           <form [formGroup]="userForm" (ngSubmit)="onSubmit()" class="space-y-4">
@@ -179,6 +190,16 @@
             <div>
               <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5">Email Address <span class="text-slate-400 font-normal lowercase">(optional)</span></label>
               <input type="email" formControlName="email" class="w-full px-4 py-2.5 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all">
+            </div>
+            <div class="grid grid-cols-2 gap-4">
+              <div>
+                <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5">Employee ID</label>
+                <input type="text" formControlName="employeeId" class="w-full px-4 py-2.5 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all">
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5">Department</label>
+                <input type="text" formControlName="department" class="w-full px-4 py-2.5 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all">
+              </div>
             </div>
             <div class="grid grid-cols-2 gap-4">
               <div>

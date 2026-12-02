@@ -22,11 +22,11 @@
     "migration:generate": "npm run typeorm -- migration:generate -d ./src/data-source.ts",
     "migration:run": "npm run typeorm -- migration:run -d ./src/data-source.ts",
     "migration:revert": "npm run typeorm -- migration:revert -d ./src/data-source.ts",
-    "migration:run:prod": "typeorm migration:run -d dist/data-source.js",
-    "migration:revert:prod": "typeorm migration:revert -d dist/data-source.js",
+    "migration:run:prod": "NODE_ENV=production typeorm migration:run -d dist/data-source.js",
+    "migration:revert:prod": "NODE_ENV=production typeorm migration:revert -d dist/data-source.js",
     "seed": "npm run seed:admin",
     "seed:admin": "ts-node -r tsconfig-paths/register src/seed-admin.ts",
-    "seed:prod": "node dist/seed-admin.js"
+    "seed:prod": "NODE_ENV=production node dist/seed-admin.js"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",
@@ -48,6 +48,7 @@
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
     "passport-local": "^1.0.0",
+    "pdfkit": "^0.21.0",
     "pg": "^8.20.0",
     "redis": "^5.12.1",
     "reflect-metadata": "^0.2.2",
@@ -67,6 +68,7 @@
     "@types/node": "^24.0.0",
     "@types/passport-jwt": "^4.0.1",
     "@types/passport-local": "^1.0.38",
+    "@types/pdfkit": "^0.17.7",
     "@types/supertest": "^7.0.0",
     "eslint": "^9.18.0",
     "eslint-config-prettier": "^10.0.1",

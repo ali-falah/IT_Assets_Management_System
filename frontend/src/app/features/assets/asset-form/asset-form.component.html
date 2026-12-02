@@ -260,6 +260,36 @@
         </div>
       </div>
 
+      <div>
+        <h3 class="text-lg font-semibold text-slate-800 mb-4 border-b border-slate-100 pb-2">Delivery Details</h3>
+        <p class="text-xs text-slate-500 mb-4">Used when generating the asset delivery PDF. Leave a field blank to keep the value already saved on the asset.</p>
+        <p class="text-[11px] text-slate-400 -mt-2 mb-4">If Device Name or Brand / Model is blank, the PDF uses an automatic fallback (for example <span class="font-mono">ICCE-L-1234567</span> or the asset name).</p>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div>
+            <label class="block text-sm font-medium text-slate-700 mb-1">Manufacturer</label>
+            <input type="text" formControlName="manufacturer" placeholder="e.g. Dell" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-700 mb-1">Brand / Model</label>
+            <input type="text" formControlName="model" placeholder="e.g. Latitude 7480" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-700 mb-1">Device Name</label>
+            <input type="text" formControlName="deviceName" placeholder="e.g. ICCE-L-1234567" class="w-full px-4 py-2 border border-slate-200 rounded-lg font-mono focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all">
+          </div>
+          <div class="flex items-end pb-2">
+            <label class="flex items-center gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg w-full cursor-pointer">
+              <input type="checkbox" formControlName="chargerIncluded" class="w-4 h-4 text-primary border-slate-300 rounded focus:ring-primary">
+              <span class="text-sm font-medium text-slate-700">Power charger included</span>
+            </label>
+          </div>
+          <div class="md:col-span-2">
+            <label class="block text-sm font-medium text-slate-700 mb-1">Other / Accessories</label>
+            <textarea formControlName="accessories" rows="2" placeholder="e.g. Mouse, keyboard, 2 monitors, dock" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none resize-none transition-all"></textarea>
+          </div>
+        </div>
+      </div>
+
       <app-asset-attachments *ngIf="isEditMode && assetId" [assetId]="assetId"></app-asset-attachments>
 
       <!-- Asset History (Edit Mode Only) -->

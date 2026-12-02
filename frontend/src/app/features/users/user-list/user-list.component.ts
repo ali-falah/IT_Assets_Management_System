@@ -111,7 +111,7 @@ export class UserListComponent implements OnInit {
   deleteType: 'single' | 'bulk' = 'single';
   userIdToDelete: string | null = null;
 
-  newUser = { name: '', email: '', password: '', roleId: '' };
+  newUser = { name: '', email: '', password: '', roleId: '', employeeId: '', department: '' };
 
   isMobile = this.platform.isMobile;
 
@@ -387,7 +387,7 @@ export class UserListComponent implements OnInit {
 
   openModal() {
     const defaultRoleId = this.roles.length > 0 ? this.roles[this.roles.length - 1].id : '';
-    this.newUser = { name: '', email: '', password: '', roleId: defaultRoleId };
+    this.newUser = { name: '', email: '', password: '', roleId: defaultRoleId, employeeId: '', department: '' };
     this.showModal = true;
     this.showDetailDialog = false;
     this.selectedUserId = null;
@@ -502,6 +502,8 @@ export class UserListComponent implements OnInit {
       name: this.newUser.name.trim(),
       roleId: this.newUser.roleId || undefined,
     };
+    if (this.newUser.employeeId?.trim()) payload.employeeId = this.newUser.employeeId.trim();
+    if (this.newUser.department?.trim()) payload.department = this.newUser.department.trim();
     if (this.newUser.email?.trim()) {
       payload.email = this.newUser.email.trim();
     }
@@ -514,7 +516,7 @@ export class UserListComponent implements OnInit {
       next: () => {
         this.notifySuccess('User created successfully');
         this.showModal = false;
-        this.newUser = { name: '', email: '', password: '', roleId: '' };
+        this.newUser = { name: '', email: '', password: '', roleId: '', employeeId: '', department: '' };
         this.loadUsers(true);
         this.cdr.markForCheck();
       },

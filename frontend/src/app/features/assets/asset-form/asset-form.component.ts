@@ -89,7 +89,12 @@ export class AssetFormComponent implements OnInit, OnDestroy {
           categoryId: cloneData.categoryId || '',
           statusId: cloneData.statusId || '',
           locationId: cloneData.locationId || '',
-          notes: cloneData.notes || ''
+          notes: cloneData.notes || '',
+          manufacturer: cloneData.manufacturer || '',
+          model: cloneData.model || '',
+          deviceName: cloneData.deviceName || '',
+          chargerIncluded: !!cloneData.chargerIncluded,
+          accessories: cloneData.accessories || ''
           // intentionally exclude serialNumber — must be unique
         });
         this.imageUrl = cloneData.imageUrl || null;
@@ -205,7 +210,12 @@ export class AssetFormComponent implements OnInit, OnDestroy {
       statusId: ['', Validators.required],
       locationId: ['', Validators.required],
       assignedUserId: [null],
-      notes: ['']
+      notes: [''],
+      manufacturer: [''],
+      model: [''],
+      deviceName: [''],
+      chargerIncluded: [false],
+      accessories: ['']
     });
   }
 
@@ -244,7 +254,12 @@ export class AssetFormComponent implements OnInit, OnDestroy {
           statusId: asset.status?.id || asset.statusId,
           locationId: asset.locationId,
           assignedUserId: asset.assignedUserId || null,
-          notes: asset.notes
+          notes: asset.notes,
+          manufacturer: asset.manufacturer || '',
+          model: asset.model || '',
+          deviceName: asset.deviceName || '',
+          chargerIncluded: !!asset.chargerIncluded,
+          accessories: asset.accessories || ''
         });
         if (asset.assignedUserId) {
           this.assetForm.get('statusId')?.disable();
@@ -315,6 +330,11 @@ export class AssetFormComponent implements OnInit, OnDestroy {
           statusId: raw.statusId,
           locationId: raw.locationId,
           notes: raw.notes,
+          manufacturer: raw.manufacturer,
+          model: raw.model,
+          deviceName: raw.deviceName,
+          chargerIncluded: raw.chargerIncluded,
+          accessories: raw.accessories,
           imageUrl: this.imageUrl
         }
       }

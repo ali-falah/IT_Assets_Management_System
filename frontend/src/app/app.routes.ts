@@ -63,6 +63,11 @@ export const routes: Routes = [
         path: 'settings/statuses', 
         loadComponent: () => import('./features/settings/statuses/statuses.component').then(m => m.StatusesComponent) 
       },
+      {
+        path: 'settings/document-template',
+        loadComponent: () => import('./features/settings/document-template/document-template.component').then(m => m.DocumentTemplateComponent),
+        canActivate: [adminGuard]
+      },
     ]
   },
   { path: '**', redirectTo: '' }

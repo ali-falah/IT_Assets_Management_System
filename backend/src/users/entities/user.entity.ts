@@ -25,6 +25,12 @@ export class User {
   @Column({ default: true })
   isActive: boolean;
 
+  @Column({ type: 'varchar', nullable: true })
+  employeeId?: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  department?: string | null;
+
   @Column({ nullable: true })
   roleId: string;
 

@@ -41,6 +41,8 @@ export class UsersService {
       passwordHash: passwordHash || undefined,
       roleId,
       isActive: true,
+      employeeId: createUserDto.employeeId?.trim() || null,
+      department: createUserDto.department?.trim() || null,
     });
     const saved = await this.usersRepository.save(user);
 
@@ -152,6 +154,14 @@ export class UsersService {
     user.email = email;
     user.roleId = roleId;
     user.isActive = isActive;
+    if (updateUserDto.employeeId !== undefined) {
+      user.employeeId = updateUserDto.employeeId?.trim() || null;
+      changes.push('employeeId');
+    }
+    if (updateUserDto.department !== undefined) {
+      user.department = updateUserDto.department?.trim() || null;
+      changes.push('department');
+    }
     const saved = await this.usersRepository.save(user);
 
     if (!saved.isActive || changes.includes('role') || changes.includes('password')) {

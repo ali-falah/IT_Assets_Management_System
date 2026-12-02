@@ -34,4 +34,14 @@ export class UpdateUserDto {
   @IsOptional()
   @IsUUID()
   roleId?: string;
+
+  @ApiPropertyOptional({ description: 'Employee number used on delivery documents' })
+  @IsOptional()
+  @IsString()
+  employeeId?: string;
+
+  @ApiPropertyOptional({ description: 'Department used on delivery documents' })
+  @IsOptional()
+  @IsString()
+  department?: string;
 }

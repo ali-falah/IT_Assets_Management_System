@@ -54,6 +54,21 @@ export class Asset {
   @Column({ nullable: true })
   notes: string;
 
+  @Column({ type: 'varchar', nullable: true })
+  manufacturer?: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  model?: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  deviceName?: string | null;
+
+  @Column({ type: 'boolean', default: false })
+  chargerIncluded: boolean;
+
+  @Column({ type: 'text', nullable: true })
+  accessories?: string | null;
+
   @OneToMany(() => AssetAttachment, attachment => attachment.asset)
   attachments: AssetAttachment[];
 

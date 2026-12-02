@@ -17,6 +17,11 @@ export interface Asset {
   assignedUserId?: string | null;
   imageUrl?: string;
   notes?: string;
+  manufacturer?: string | null;
+  model?: string | null;
+  deviceName?: string | null;
+  chargerIncluded?: boolean;
+  accessories?: string | null;
   attachments?: any[];
   category?: any;
   location?: any;

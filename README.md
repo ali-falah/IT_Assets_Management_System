@@ -30,6 +30,7 @@ A complete IT Asset Inventory Management System built with a NestJS backend and 
 - **Barcode/QR Scanning**: Integrated webcam scanner for quick asset lookup and actions.
 - **In-app Notifications**: Role-targeted inventory activity notifications.
 - **Image Uploads**: Private MinIO/S3-compatible storage with authenticated downloads.
+- **Delivery Documents**: Configurable PDF handover documents with logo, representative signature, preview, editable printed names, and versioned history.
 
 ---
 
@@ -128,6 +129,11 @@ npm test -- --watch=false --browsers=ChromeHeadless
 ```
 
 CI runs these targeted checks on pushes and pull requests. Avoid full production builds for small changes unless a deployable artifact is required.
+
+## 🧭 Environment Guides
+
+- [Development environment](docs/DEVELOPMENT.md) — isolated `devDB`, backend on `3001`, frontend on `4200`.
+- [Production environment](docs/PRODUCTION.md) — `it_assets`, PM2 backend, nginx frontend and HTTPS.
 
 ## 🔐 Operations & Security
 

@@ -70,6 +70,23 @@ export class FilesService implements OnModuleInit {
     return objectKey;
   }
 
+  async putBuffer(buffer: Buffer, folder: string, originalName: string, contentType: string): Promise<string> {
+    const objectKey = this.buildObjectKey(folder, originalName);
+    await this.minioClient.putObject(this.bucketName, objectKey, buffer, buffer.length, {
+      'Content-Type': contentType,
+    });
+    return objectKey;
+  }
+
+  async getObjectBuffer(objectKey: string): Promise<Buffer> {
+    const { stream } = await this.getObject(objectKey);
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    return Buffer.concat(chunks);
+  }
+
   async getObject(objectKey: string): Promise<{ stream: Readable; stat: Minio.BucketItemStat }> {
     const key = this.validateObjectKey(objectKey);
     const stat = await this.minioClient.statObject(this.bucketName, key);

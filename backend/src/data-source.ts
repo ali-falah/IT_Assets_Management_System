@@ -1,7 +1,7 @@
-import { config } from 'dotenv';
 import { DataSource, DataSourceOptions } from 'typeorm';
+import { loadEnvFiles } from './config/env-files';
 
-config();
+loadEnvFiles();
 
 export const dataSourceOptions: DataSourceOptions = {
   type: 'postgres',

@@ -6,11 +6,12 @@ import { LucideAngularModule } from 'lucide-angular';
 import { ToastrService } from 'ngx-toastr';
 import { User, UserService } from '../../../core/services/user.service';
 import { PermissionsService } from '../../../core/services/permissions.service';
+import { DocumentListComponent } from '../../../shared/components/document-list/document-list.component';
 
 @Component({
   selector: 'app-user-detail-dialog',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule, LucideAngularModule, RouterModule],
+  imports: [CommonModule, FormsModule, ReactiveFormsModule, LucideAngularModule, RouterModule, DocumentListComponent],
   templateUrl: './user-detail-dialog.component.html',
   styleUrls: ['./user-detail-dialog.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -31,7 +32,7 @@ export class UserDetailDialogComponent implements OnInit, OnChanges {
   user: User | null = null;
   loading = true;
   saving = false;
-  activeTab: 'overview' | 'assets' | 'history' | 'edit' = 'overview';
+  activeTab: 'overview' | 'assets' | 'history' | 'documents' | 'edit' = 'overview';
   
   userForm!: FormGroup;
   roles: any[] = [];
@@ -179,7 +180,9 @@ export class UserDetailDialogComponent implements OnInit, OnChanges {
       email: ['', [Validators.email]],
       roleId: ['', Validators.required],
       isActive: [true],
-      password: [''] // Optional
+      password: [''], // Optional
+      employeeId: [''],
+      department: ['']
     });
   }
 
@@ -189,7 +192,9 @@ export class UserDetailDialogComponent implements OnInit, OnChanges {
         name: this.user.name || '',
         email: this.user.email || '',
         roleId: this.user.role?.id || (this.roles.length > 0 ? this.roles[0]?.id : ''),
-        isActive: this.user.isActive ?? true
+        isActive: this.user.isActive ?? true,
+        employeeId: this.user.employeeId || '',
+        department: this.user.department || ''
       });
     }
   }

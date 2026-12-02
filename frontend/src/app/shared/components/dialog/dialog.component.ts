@@ -47,6 +47,14 @@ import { LucideAngularModule } from 'lucide-angular';
 
         <!-- Standard Footer -->
         <div *ngIf="showFooter" class="px-6 py-4 bg-slate-50 border-t border-slate-100 flex justify-end items-center gap-3 shrink-0">
+          <button *ngIf="tertiaryButtonText"
+                  type="button"
+                  (click)="onTertiaryAction()"
+                  [disabled]="tertiaryButtonDisabled || tertiaryButtonLoading"
+                  class="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl hover:bg-slate-100 font-semibold text-xs transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center">
+            <span *ngIf="tertiaryButtonLoading" class="mr-2 w-3.5 h-3.5 border-2 border-slate-300 border-t-slate-600 rounded-full animate-spin"></span>
+            {{ tertiaryButtonText }}
+          </button>
           <button *ngIf="secondaryButtonText" 
                   type="button"
                   (click)="onClose()" 
@@ -84,6 +92,9 @@ export class DialogComponent {
   @Input() primaryButtonLoading = false;
   @Input() primaryButtonClass = 'bg-primary hover:bg-indigo-600 text-white';
   @Input() secondaryButtonText = 'Cancel';
+  @Input() tertiaryButtonText = '';
+  @Input() tertiaryButtonDisabled = false;
+  @Input() tertiaryButtonLoading = false;
   @Input() showHeader = true;
   @Input() showFooter = true;
   @Input() showCloseButton = true;
@@ -92,6 +103,7 @@ export class DialogComponent {
 
   @Output() close = new EventEmitter<void>();
   @Output() primaryAction = new EventEmitter<void>();
+  @Output() tertiaryAction = new EventEmitter<void>();
 
   @HostListener('document:keydown.escape')
   onEscapeKey() {
@@ -126,6 +138,12 @@ export class DialogComponent {
   onPrimaryAction() {
     if (!this.primaryButtonDisabled && !this.primaryButtonLoading) {
       this.primaryAction.emit();
+    }
+  }
+
+  onTertiaryAction() {
+    if (!this.tertiaryButtonDisabled && !this.tertiaryButtonLoading) {
+      this.tertiaryAction.emit();
     }
   }
 }

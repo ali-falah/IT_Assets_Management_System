@@ -92,6 +92,8 @@
         class="flex-1 px-3 py-2 rounded-lg text-xs font-bold text-slate-500 transition-all">Details</button>
       <button type="button" (click)="activeTab = 'history'" [class.bg-white]="activeTab === 'history'" [class.text-primary]="activeTab === 'history'" [class.shadow-xs]="activeTab === 'history'"
         class="flex-1 px-3 py-2 rounded-lg text-xs font-bold text-slate-500 transition-all">Assignment History</button>
+      <button type="button" (click)="activeTab = 'documents'" [class.bg-white]="activeTab === 'documents'" [class.text-primary]="activeTab === 'documents'" [class.shadow-xs]="activeTab === 'documents'"
+        class="flex-1 px-3 py-2 rounded-lg text-xs font-bold text-slate-500 transition-all">Documents</button>
     </div>
 
     <ng-container *ngIf="activeTab === 'details'">
@@ -278,6 +280,10 @@
 
     <app-asset-attachments [assetId]="asset.id"></app-asset-attachments>
 
+    </ng-container>
+
+    <ng-container *ngIf="activeTab === 'documents'">
+      <app-document-list [asset]="asset" [employee]="asset?.assignedUser || null"></app-document-list>
     </ng-container>
 
     <ng-container *ngIf="activeTab === 'history'">

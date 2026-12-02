@@ -40,6 +40,19 @@
       </h3>
       <p class="text-sm text-slate-500 flex-1">Configure asset lifecycle states and colors.</p>
     </a>
+    <!-- Document Template -->
+    <a *ngIf="permissions.isAdmin" routerLink="/settings/document-template"
+      class="group bg-white rounded-2xl shadow-sm border border-slate-100 p-6 flex flex-col hover:shadow-md hover:border-violet-100 transition-all cursor-pointer">
+      <div class="h-12 w-12 bg-violet-50 text-violet-600 rounded-xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
+        <lucide-icon name="file-text" [size]="24"></lucide-icon>
+      </div>
+      <h3 class="text-lg font-bold text-slate-800 mb-1 flex justify-between items-center">
+        Document Template
+        <lucide-icon name="chevron-right" [size]="18" class="text-slate-400 group-hover:text-violet-600 transition-colors"></lucide-icon>
+      </h3>
+      <p class="text-sm text-slate-500 flex-1">Edit the asset delivery PDF, usage policy, and company logo.</p>
+    </a>
+
     <!-- Server Configuration (Mobile only) -->
     <button
       *ngIf="isMobile && permissions.canManageSettings"

@@ -17,7 +17,11 @@ export type ActivityAction =
   | 'user_created'
   | 'user_updated'
   | 'user_imported'
-  | 'user_deleted';
+  | 'user_deleted'
+  | 'document_generated'
+  | 'document_regenerated'
+  | 'document_signed_uploaded'
+  | 'document_template_updated';
 
 @Entity('activity_logs')
 export class ActivityLog {

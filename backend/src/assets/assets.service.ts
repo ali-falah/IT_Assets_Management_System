@@ -366,7 +366,7 @@ export class AssetsService {
       }
 
       // Only include fields that are actually in the DTO and not undefined
-      const fields = ['name', 'serialNumber', 'statusId', 'categoryId', 'locationId', 'assignedUserId', 'notes', 'imageUrl'];
+      const fields = ['name', 'serialNumber', 'statusId', 'categoryId', 'locationId', 'assignedUserId', 'notes', 'imageUrl', 'manufacturer', 'model', 'deviceName', 'chargerIncluded', 'accessories'];
       const dto = updateAssetDto as any;
       fields.forEach(field => {
         // Only set if not already set by our auto-logic above

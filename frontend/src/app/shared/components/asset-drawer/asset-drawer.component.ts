@@ -16,11 +16,12 @@ import { ConfirmationModalComponent } from '../confirmation-modal/confirmation-m
 import { AssetLabelModalComponent } from '../asset-label-modal/asset-label-modal.component';
 import { AssetAttachmentsComponent } from '../asset-attachments/asset-attachments.component';
 import { AuthenticatedAssetImageComponent } from '../authenticated-asset-image/authenticated-asset-image.component';
+import { DocumentListComponent } from '../document-list/document-list.component';
 
 @Component({
   selector: 'app-asset-drawer',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, ConfirmationModalComponent, AssetLabelModalComponent, AssetAttachmentsComponent, AuthenticatedAssetImageComponent],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, ConfirmationModalComponent, AssetLabelModalComponent, AssetAttachmentsComponent, AuthenticatedAssetImageComponent, DocumentListComponent],
   templateUrl: './asset-drawer.component.html',
   styleUrls: ['./asset-drawer.component.css']
 })
@@ -64,7 +65,7 @@ export class AssetDrawerComponent implements OnInit, OnChanges, OnDestroy {
   assignConfirmMessage = '';
   confirmButtonText = 'Confirm Assignment';
 
-  activeTab: 'details' | 'history' = 'details';
+  activeTab: 'details' | 'history' | 'documents' = 'details';
   assignments: Assignment[] = [];
 
   // Stock laptop duplicate warning (direct transfers are blocked by shared rule).

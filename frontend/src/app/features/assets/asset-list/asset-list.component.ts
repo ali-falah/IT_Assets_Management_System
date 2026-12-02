@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, ElementRef, inject, OnInit, ViewChild, NgZone, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, HostListener, inject, OnInit, ViewChild, NgZone, OnDestroy, ChangeDetectorRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { AgGridModule, ICellEditorAngularComp, ICellRendererAngularComp } from 'ag-grid-angular';
@@ -291,11 +291,14 @@ export class SearchableCellEditorComponent implements ICellEditorAngularComp {
 import { PageHeaderService } from '../../../core/services/page-header.service';
 import { PageHeaderActionsDirective } from '../../../shared/directives/page-header-actions.directive';
 import { AssetLabelModalComponent } from '../../../shared/components/asset-label-modal/asset-label-modal.component';
+import { DocumentGenerateDialogComponent } from '../../../shared/components/document-generate-dialog/document-generate-dialog.component';
+import { DocumentService, GeneratedDocument } from '../../../core/services/document.service';
+import { saveAs } from 'file-saver';
 
 @Component({
   selector: 'app-asset-list',
   standalone: true,
-  imports: [CommonModule, RouterModule, LucideAngularModule, AgGridModule, FormsModule, AssetImportComponent, ConfirmationModalComponent, UserDetailDialogComponent, AssetDrawerComponent, UserHoverCardComponent, PageHeaderActionsDirective, AssetLabelModalComponent],
+  imports: [CommonModule, RouterModule, LucideAngularModule, AgGridModule, FormsModule, AssetImportComponent, ConfirmationModalComponent, UserDetailDialogComponent, AssetDrawerComponent, UserHoverCardComponent, PageHeaderActionsDirective, AssetLabelModalComponent, DocumentGenerateDialogComponent],
   templateUrl: './asset-list.component.html',
   styleUrls: ['./asset-list.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -322,6 +325,7 @@ export class AssetListComponent implements OnInit, OnDestroy {
   private route = inject(ActivatedRoute);
   private toastr = inject(ToastrService);
   private masterDataService = inject(MasterDataService);
+  private documentService = inject(DocumentService);
   private userService = inject(UserService);
   private ngZone = inject(NgZone);
   private cdr = inject(ChangeDetectorRef);
@@ -357,6 +361,9 @@ export class AssetListComponent implements OnInit, OnDestroy {
   showLaptopWarningModal = false;
   pendingAssignment: { assetId: string; userId: string; userName: string } | null = null;
   laptopWarningMessage = '';
+  rowMenu: { x: number; y: number; asset: Asset } | null = null;
+  showGenerateDialog = false;
+  generateDialogAsset: Asset | null = null;
   showUserDetailDialog = false;
   selectedUserIdForDialog: string | null = null;
 
@@ -390,6 +397,94 @@ export class AssetListComponent implements OnInit, OnDestroy {
       this.showPrintLabelModal = true;
       this.cdr.markForCheck();
     });
+  }
+
+  @HostListener('contextmenu', ['$event'])
+  onNativeContextMenu(event: MouseEvent): void {
+    if ((event.target as HTMLElement | null)?.closest('ag-grid-angular')) {
+      event.preventDefault();
+    }
+  }
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClickForMenu(event: MouseEvent): void {
+    if (!this.rowMenu) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('.asset-row-menu')) return;
+    this.closeRowMenu();
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapeKeyForMenu(): void {
+    this.closeRowMenu();
+  }
+
+  @HostListener('window:scroll')
+  onWindowScrollForMenu(): void {
+    this.closeRowMenu();
+  }
+
+  onCellContextMenu(event: any): void {
+    const mouseEvent = event?.event as MouseEvent | undefined;
+    if (!mouseEvent || !event.data) return;
+    mouseEvent.preventDefault();
+    this.openRowMenu(mouseEvent, event.data);
+  }
+
+  openRowMenu(event: MouseEvent | undefined, asset: Asset): void {
+    const clientX = event?.clientX || 0;
+    const clientY = event?.clientY || 0;
+    event?.preventDefault();
+    event?.stopPropagation();
+    this.rowMenu = {
+      x: Math.max(8, Math.min(clientX, window.innerWidth - 250)),
+      y: Math.max(8, Math.min(clientY, window.innerHeight - 280)),
+      asset,
+    };
+    this.cdr.markForCheck();
+  }
+
+  closeRowMenu(): void {
+    if (!this.rowMenu) return;
+    this.rowMenu = null;
+    this.cdr.markForCheck();
+  }
+
+  generateFromRowMenu(): void {
+    if (!this.rowMenu?.asset) return;
+    this.generateDialogAsset = this.rowMenu.asset;
+    this.showGenerateDialog = true;
+    this.closeRowMenu();
+  }
+
+  editFromRowMenu(asset: Asset): void {
+    this.closeRowMenu();
+    this.router.navigate(['/assets', asset.id, 'edit']);
+  }
+
+  labelFromRowMenu(asset: Asset): void {
+    this.closeRowMenu();
+    this.openPrintLabel(asset);
+  }
+
+  cloneFromRowMenu(asset: Asset): void {
+    this.closeRowMenu();
+    this.cloneAsset(asset);
+  }
+
+  deleteFromRowMenu(asset: Asset): void {
+    this.closeRowMenu();
+    this.confirmDeleteSingle(asset);
+  }
+
+  onGeneratedFromDialog(document?: GeneratedDocument): void {
+    this.loadAssets(this.currentFilters);
+    if (document?.id) {
+      this.documentService.download(document.id).subscribe({
+        next: blob => saveAs(blob, document.pdfFileName || 'delivery-document.pdf'),
+        error: () => this.notifyError('Document generated, but the PDF download failed'),
+      });
+    }
   }
 
   closePrintLabelModal(): void {
@@ -920,6 +1015,11 @@ export class AssetListComponent implements OnInit, OnDestroy {
           statusId: asset.statusId,
           locationId: asset.locationId,
           notes: asset.notes,
+          manufacturer: asset.manufacturer,
+          model: asset.model,
+          deviceName: asset.deviceName,
+          chargerIncluded: asset.chargerIncluded,
+          accessories: asset.accessories,
           imageUrl: asset.imageUrl
         }
       }
@@ -1130,41 +1230,25 @@ export class AssetListComponent implements OnInit, OnDestroy {
       },
       {
         headerName: 'Actions',
-        width: 165,
+        width: 88,
         sortable: false,
         filter: false,
         resizable: false,
         suppressMovable: true,
         pinned: 'right' as const,
-        cellRenderer: (params: any) => {
-          const permissions = params.context?.componentParent?.permissions;
-          return `
-            <div class="flex items-center gap-1 h-full">
-              <button class="action-print-btn p-1.5 hover:bg-emerald-50 text-slate-400 hover:text-emerald-600 rounded-lg transition-all cursor-pointer"
-                      title="Print Asset Label" aria-label="Print asset label">
-                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg>
-              </button>
-              ${permissions?.canManageAssets ? `
-              <button class="action-edit-btn p-1.5 hover:bg-indigo-50 text-slate-400 hover:text-primary rounded-lg transition-all cursor-pointer"
-                      title="Edit" aria-label="Edit asset">
-                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
-              </button>
-              <button class="action-clone-btn p-1.5 hover:bg-indigo-50 text-slate-400 hover:text-indigo-500 rounded-lg transition-all cursor-pointer" title="Duplicate" aria-label="Duplicate asset">
-                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
-              </button>` : ''}
-              ${permissions?.canDeleteAssets ? `
-              <button class="action-delete-btn p-1.5 hover:bg-rose-50 text-slate-400 hover:text-rose-500 rounded-lg transition-all cursor-pointer" title="Delete" aria-label="Delete asset">
-                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
-              </button>` : ''}
-            </div>
-          `;
-        },
+        cellRenderer: () => `
+          <div class="flex items-center justify-center h-full">
+            <button class="action-menu-btn p-2 rounded-lg text-slate-400 hover:text-primary hover:bg-indigo-50 transition-all cursor-pointer"
+                    title="Asset actions" aria-label="Asset actions">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                <circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/>
+              </svg>
+            </button>
+          </div>
+        `,
         onCellClicked: (params: any) => {
           const target = params.event?.target as HTMLElement;
-          if (target?.closest('.action-print-btn')) this.openPrintLabel(params.data);
-          else if (target?.closest('.action-edit-btn') && this.permissions.canManageAssets) this.router.navigate(['/assets', params.data.id, 'edit']);
-          else if (target?.closest('.action-delete-btn') && this.permissions.canDeleteAssets) this.confirmDeleteSingle(params.data);
-          else if (target?.closest('.action-clone-btn')) this.cloneAsset(params.data);
+          if (target?.closest('.action-menu-btn')) this.openRowMenu(params.event, params.data);
         }
       }
     ];
