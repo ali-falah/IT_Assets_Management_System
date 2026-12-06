@@ -1,5 +1,5 @@
 import { Injectable, TemplateRef, inject, signal } from '@angular/core';
-import { NavigationStart, Router } from '@angular/router';
+import { NavigationCancel, NavigationEnd, NavigationError, NavigationStart, Router } from '@angular/router';
 import { filter } from 'rxjs/operators';
 
 export interface PageHeaderConfig {
@@ -20,14 +20,51 @@ export class PageHeaderService {
   backUrl = signal<string | null>(null);
   actionsTemplate = signal<TemplateRef<any> | null>(null);
 
+  private pendingState: {
+    title: string;
+    subtitle: string | null;
+    backUrl: string | null;
+    actionsTemplate: TemplateRef<any> | null;
+  } | null = null;
+
   constructor() {
     this.router.events.pipe(
-      filter(event => event instanceof NavigationStart)
-    ).subscribe((event: NavigationStart) => {
-      const nextPath = this.pathOf(event.url);
-      if (nextPath !== this.currentPath) {
-        this.currentPath = nextPath;
+      filter(event =>
+        event instanceof NavigationStart
+        || event instanceof NavigationEnd
+        || event instanceof NavigationCancel
+        || event instanceof NavigationError
+      )
+    ).subscribe(event => {
+      if (event instanceof NavigationStart) {
+        const nextPath = this.pathOf(event.url);
+        if (nextPath === this.currentPath) return;
+        this.pendingState = {
+          title: this.title(),
+          subtitle: this.subtitle(),
+          backUrl: this.backUrl(),
+          actionsTemplate: this.actionsTemplate(),
+        };
         this.clear();
+        return;
+      }
+
+      if (event instanceof NavigationEnd) {
+        this.currentPath = this.pathOf(event.url);
+        this.pendingState = null;
+        return;
+      }
+
+      // A guard or resolver blocked the navigation: restore the page that is
+      // still on screen, otherwise its header and actions stay blank.
+      if (event instanceof NavigationCancel || event instanceof NavigationError) {
+        const previous = this.pendingState;
+        this.pendingState = null;
+        if (!previous) return;
+        this.title.set(previous.title);
+        this.subtitle.set(previous.subtitle);
+        this.backUrl.set(previous.backUrl);
+        this.actionsTemplate.set(previous.actionsTemplate);
       }
     });
   }

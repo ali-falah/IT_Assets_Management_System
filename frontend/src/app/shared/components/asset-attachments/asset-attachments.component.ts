@@ -11,48 +11,63 @@ import { ConfirmationModalComponent } from '../confirmation-modal/confirmation-m
   standalone: true,
   imports: [CommonModule, LucideAngularModule, ConfirmationModalComponent],
   template: `
-    <section class="bg-white rounded-xl border border-slate-200/90 p-4 shadow-2xs space-y-3">
-      <div class="flex items-center justify-between gap-3">
-        <h3 class="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-          <lucide-icon name="paperclip" [size]="14" class="text-primary"></lucide-icon>
+    <section class="space-y-3" [ngClass]="bordered ? 'bg-white rounded-xl border border-slate-200/90 p-4 shadow-2xs' : ''">
+      <div class="flex items-center justify-between gap-3" [ngClass]="headingSize === 'lg' ? 'border-b border-slate-100 pb-2' : ''">
+        <h3 [ngClass]="headingSize === 'lg'
+            ? 'text-lg font-semibold text-slate-800 flex items-center gap-2'
+            : 'text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5'">
+          <lucide-icon name="paperclip" [size]="headingSize === 'lg' ? 18 : 14" class="text-primary"></lucide-icon>
           Attachments
         </h3>
         <button *ngIf="assetId && permissions.canManageAssets" type="button" (click)="fileInput.click()" [disabled]="uploading"
-          class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-primary border border-indigo-200 rounded-lg text-xs font-bold transition-all disabled:opacity-50 flex items-center gap-1.5">
+          class="px-3 py-2 min-h-[36px] bg-indigo-50 hover:bg-indigo-100 text-primary border border-indigo-200 rounded-lg text-xs font-bold transition-all disabled:opacity-50 flex items-center gap-1.5">
           <lucide-icon name="upload" [size]="13"></lucide-icon>
           {{ uploading ? 'Uploading...' : 'Upload' }}
         </button>
         <input #fileInput type="file" class="hidden" (change)="onFileSelected($event)">
       </div>
 
+      <p class="sr-only" style="position: fixed; top: 0; left: 0" role="status" aria-live="polite">
+        {{ uploading ? 'Uploading attachment' : (attachments.length + (attachments.length === 1 ? ' attachment' : ' attachments')) }}
+      </p>
       <p *ngIf="!assetId" class="text-xs text-slate-500">Save the asset before adding attachments.</p>
-      <p *ngIf="assetId && permissions.canManageAssets" class="text-[11px] text-slate-400">Any document, up to 10 MB per file.</p>
+      <p *ngIf="assetId && permissions.canManageAssets" class="text-xs text-slate-500">
+        Any document, up to 10 MB per file. Drag a file here or use Upload.
+      </p>
 
-      <div *ngIf="loading" class="flex items-center justify-center py-5 text-slate-400">
-        <lucide-icon name="loader" [size]="18" class="animate-spin mr-2"></lucide-icon>
-        Loading attachments...
-      </div>
-      <div *ngIf="!loading && attachments.length === 0 && assetId" class="text-center py-5 text-xs text-slate-400">
-        No attachments yet.
-      </div>
+      <div class="space-y-3 rounded-xl transition-colors"
+        [ngClass]="dragActive ? 'ring-2 ring-indigo-300 ring-offset-2 bg-indigo-50/40' : ''"
+        (dragover)="onDragOver($event)" (dragenter)="onDragEnter($event)"
+        (dragleave)="onDragLeave($event)" (drop)="onDrop($event)">
+        <div *ngIf="loading" class="flex items-center justify-center py-5 text-slate-400">
+          <lucide-icon name="loader" [size]="18" class="animate-spin mr-2"></lucide-icon>
+          Loading attachments...
+        </div>
+        <div *ngIf="!loading && attachments.length === 0 && assetId" class="text-center py-5 text-xs text-slate-500">
+          No attachments yet. Drag a file here to add one.
+        </div>
 
-      <div *ngFor="let attachment of attachments" class="flex items-center gap-2 p-2.5 bg-slate-50 border border-slate-100 rounded-lg">
+        <div *ngFor="let attachment of attachments" class="flex items-center gap-2 p-2.5 bg-slate-50 border border-slate-100 rounded-lg">
         <div class="p-2 bg-white rounded-lg border border-slate-200 text-slate-500 shrink-0">
           <lucide-icon name="file" [size]="16"></lucide-icon>
         </div>
         <div class="min-w-0 flex-1">
           <p class="text-xs font-semibold text-slate-800 truncate" [title]="attachmentName(attachment)">{{ attachmentName(attachment) }}</p>
-          <p class="text-[10px] text-slate-400">{{ attachmentSize(attachment) }}<span *ngIf="attachment.uploadedAt || attachment.createdAt"> • {{ (attachment.uploadedAt || attachment.createdAt) | date:'mediumDate' }}</span></p>
+          <p class="text-[11px] text-slate-500">{{ attachmentSize(attachment) }}<span *ngIf="attachment.uploadedAt || attachment.createdAt"> • {{ (attachment.uploadedAt || attachment.createdAt) | date:'mediumDate' }}</span></p>
         </div>
-        <button type="button" (click)="openAttachment(attachment)" title="Open" class="p-1.5 text-slate-400 hover:text-primary hover:bg-indigo-50 rounded-lg transition-colors">
-          <lucide-icon name="external-link" [size]="15"></lucide-icon>
+        <button type="button" (click)="openAttachment(attachment)" title="Open" aria-label="Open attachment"
+          class="w-10 h-10 shrink-0 flex items-center justify-center text-slate-400 hover:text-primary hover:bg-indigo-50 rounded-lg transition-colors">
+          <lucide-icon name="external-link" [size]="16"></lucide-icon>
         </button>
-        <button type="button" (click)="downloadAttachment(attachment)" title="Download" class="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors">
-          <lucide-icon name="download" [size]="15"></lucide-icon>
+        <button type="button" (click)="downloadAttachment(attachment)" title="Download" aria-label="Download attachment"
+          class="w-10 h-10 shrink-0 flex items-center justify-center text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors">
+          <lucide-icon name="download" [size]="16"></lucide-icon>
         </button>
-        <button *ngIf="permissions.canManageAssets" type="button" (click)="confirmDelete(attachment)" title="Delete" class="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-colors">
-          <lucide-icon name="trash-2" [size]="15"></lucide-icon>
+        <button *ngIf="permissions.canManageAssets" type="button" (click)="confirmDelete(attachment)" title="Delete" aria-label="Delete attachment"
+          class="w-10 h-10 shrink-0 flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-colors">
+          <lucide-icon name="trash-2" [size]="16"></lucide-icon>
         </button>
+        </div>
       </div>
     </section>
 
@@ -65,10 +80,17 @@ import { ConfirmationModalComponent } from '../confirmation-modal/confirmation-m
       (cancel)="showDeleteConfirm = false">
     </app-confirmation-modal>
   `,
+  styles: [`
+    :host {
+      display: block;
+    }
+  `],
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class AssetAttachmentsComponent implements OnChanges {
   @Input() assetId: string | null = null;
+  @Input() headingSize: 'sm' | 'lg' = 'sm';
+  @Input() bordered = true;
 
   readonly permissions = inject(PermissionsService);
   private attachmentsService = inject(AssetAttachmentService);
@@ -78,8 +100,10 @@ export class AssetAttachmentsComponent implements OnChanges {
   attachments: AssetAttachment[] = [];
   loading = false;
   uploading = false;
+  dragActive = false;
   showDeleteConfirm = false;
   attachmentToDelete: AssetAttachment | null = null;
+  private dragDepth = 0;
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['assetId']) this.loadAttachments();
@@ -115,11 +139,53 @@ export class AssetAttachmentsComponent implements OnChanges {
     });
   }
 
+  get canAcceptDrop(): boolean {
+    return !!this.assetId && this.permissions.canManageAssets && !this.uploading;
+  }
+
+  onDragOver(event: DragEvent): void {
+    if (!this.canAcceptDrop) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+  }
+
+  onDragEnter(event: DragEvent): void {
+    if (!this.canAcceptDrop) return;
+    event.preventDefault();
+    this.dragDepth += 1;
+    this.dragActive = true;
+    this.cdr.markForCheck();
+  }
+
+  onDragLeave(event: DragEvent): void {
+    if (!this.canAcceptDrop) return;
+    event.preventDefault();
+    this.dragDepth = Math.max(0, this.dragDepth - 1);
+    if (this.dragDepth === 0) {
+      this.dragActive = false;
+      this.cdr.markForCheck();
+    }
+  }
+
+  onDrop(event: DragEvent): void {
+    event.preventDefault();
+    this.dragDepth = 0;
+    this.dragActive = false;
+    this.cdr.markForCheck();
+    if (!this.canAcceptDrop) return;
+    const file = event.dataTransfer?.files?.[0];
+    if (file) this.uploadFile(file);
+  }
+
   onFileSelected(event: Event): void {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     input.value = '';
-    if (!file || !this.assetId || !this.permissions.canManageAssets) return;
+    if (file) this.uploadFile(file);
+  }
+
+  private uploadFile(file: File): void {
+    if (!this.assetId || !this.permissions.canManageAssets || this.uploading) return;
     if (file.size > MAX_ATTACHMENT_SIZE) {
       this.toastr.error('Attachments must be 10 MB or smaller.');
       return;

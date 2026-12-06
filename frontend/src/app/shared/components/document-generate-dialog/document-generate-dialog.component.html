@@ -26,34 +26,34 @@
 
   <div *ngIf="selectedAsset" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
     <div class="space-y-1">
-      <label class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Employee name (printed)</label>
-      <input [(ngModel)]="form.employeeName" placeholder="Assigned employee name"
+      <label for="gen-employee-name" class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Employee name (printed)</label>
+      <input id="gen-employee-name" [(ngModel)]="form.employeeName" placeholder="Assigned employee name"
         class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
     </div>
     <div class="space-y-1">
-      <label class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">IT Department Representative Name</label>
-      <input [(ngModel)]="form.itRepresentativeName" placeholder="Template representative"
+      <label for="gen-representative" class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">IT Department Representative Name</label>
+      <input id="gen-representative" [(ngModel)]="form.itRepresentativeName" placeholder="Template representative"
         class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
     </div>
     <p class="sm:col-span-2 text-[10px] text-slate-400 -mt-1">These names print in the signature section. Leave them blank to use the assigned employee and the saved template representative.</p>
     <div class="space-y-1">
-      <label class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Manufacturer</label>
-      <input [(ngModel)]="form.manufacturer" placeholder="e.g. Dell"
+      <label for="gen-manufacturer" class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Manufacturer</label>
+      <input id="gen-manufacturer" [(ngModel)]="form.manufacturer" placeholder="e.g. Dell"
         class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
     </div>
     <div class="space-y-1">
-      <label class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Brand / Model</label>
-      <input [(ngModel)]="form.model" placeholder="e.g. Latitude 7480"
+      <label for="gen-model" class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Brand / Model</label>
+      <input id="gen-model" [(ngModel)]="form.model" placeholder="e.g. Latitude 7480"
         class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
     </div>
     <div class="space-y-1">
-      <label class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Device Name</label>
-      <input [(ngModel)]="form.deviceName" placeholder="ICCE-L-..."
+      <label for="gen-device" class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Device Name</label>
+      <input id="gen-device" [(ngModel)]="form.deviceName" placeholder="ICCE-L-..."
         class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
     </div>
     <div class="space-y-1">
-      <label class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Delivery Date</label>
-      <input type="date" [(ngModel)]="form.deliveryDate"
+      <label for="gen-delivery-date" class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Delivery Date</label>
+      <input id="gen-delivery-date" type="date" [(ngModel)]="form.deliveryDate"
         class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
     </div>
     <div class="sm:col-span-2 flex items-center gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
@@ -62,8 +62,8 @@
       <label for="generate-charger-included" class="text-xs font-semibold text-slate-700">Power charger included</label>
     </div>
     <div class="sm:col-span-2 space-y-1">
-      <label class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Other / Accessories</label>
-      <textarea [(ngModel)]="form.accessories" rows="2"
+      <label for="gen-accessories" class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Other / Accessories</label>
+      <textarea id="gen-accessories" [(ngModel)]="form.accessories" rows="2"
         placeholder="e.g. Mouse, keyboard, 2 monitors, dock"
         class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs outline-none resize-none focus:ring-2 focus:ring-primary/20 focus:border-primary"></textarea>
     </div>

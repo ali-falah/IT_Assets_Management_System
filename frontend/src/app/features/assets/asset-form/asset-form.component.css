@@ -18,3 +18,11 @@
 .drop-zone-active {
   box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.2);
 }
+
+/* Keep the details-based action menu free of the native disclosure marker */
+.asset-menu > summary {
+  list-style: none;
+}
+.asset-menu > summary::-webkit-details-marker {
+  display: none;
+}

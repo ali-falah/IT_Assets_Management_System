@@ -8,22 +8,6 @@
         Cancel
       </button>
 
-      <!-- Duplicate (Edit Mode Only) -->
-      <button *ngIf="isEditMode && permissions.canManageAssets" type="button" (click)="duplicateAsset()"
-        class="px-3 py-1.5 border border-indigo-200 text-primary bg-indigo-50 hover:bg-indigo-100 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-2xs active:scale-95 cursor-pointer"
-        title="Duplicate Asset">
-        <lucide-icon name="copy" [size]="14"></lucide-icon>
-        <span>Duplicate</span>
-      </button>
-
-      <!-- Open full history (Edit Mode Only) -->
-      <button *ngIf="isEditMode && permissions.canManageAssets" type="button" (click)="openHistoryDrawer()"
-        class="px-3 py-1.5 border border-indigo-200 text-primary bg-indigo-50 hover:bg-indigo-100 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-2xs active:scale-95 cursor-pointer"
-        title="Open full asset history">
-        <lucide-icon name="history" [size]="14"></lucide-icon>
-        <span>View full history</span>
-      </button>
-
       <!-- Primary Top Submit Button (Saves and stays on edit page) -->
       <button type="button" (click)="onSubmit(false)" [disabled]="!permissions.canManageAssets || assetForm.invalid || loading"
         class="px-3.5 py-1.5 bg-primary hover:bg-indigo-600 text-white rounded-lg text-xs font-semibold transition-colors shadow-2xs shadow-indigo-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 active:scale-95 cursor-pointer"
@@ -37,6 +21,27 @@
           <span>{{ isEditMode ? 'Save Changes' : 'Create Asset' }}</span>
         </ng-container>
       </button>
+
+      <!-- Secondary actions -->
+      <details *ngIf="isEditMode && permissions.canManageAssets" class="asset-menu relative" data-asset-menu>
+        <summary
+          class="list-none w-8 h-8 flex items-center justify-center border border-slate-200 text-slate-500 bg-white hover:bg-slate-50 rounded-lg cursor-pointer active:scale-95"
+          title="More actions" aria-label="More asset actions">
+          <lucide-icon name="more-vertical" [size]="16"></lucide-icon>
+        </summary>
+        <div class="absolute right-0 mt-1.5 w-48 bg-white border border-slate-200 rounded-xl shadow-lg z-50 p-1">
+          <button type="button" (click)="duplicateAsset(); closeAssetMenus()"
+            class="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-lg text-left">
+            <lucide-icon name="copy" [size]="14"></lucide-icon>
+            Duplicate asset
+          </button>
+          <button type="button" (click)="openHistoryDrawer(); closeAssetMenus()"
+            class="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-lg text-left">
+            <lucide-icon name="history" [size]="14"></lucide-icon>
+            View full history
+          </button>
+        </div>
+      </details>
     </div>
   </ng-template>
 
@@ -69,29 +74,8 @@
         </div>
       </div>
 
-      <!-- Right: Top Action Controls (Save Changes [Stays on Page] / Cancel / Duplicate) -->
+      <!-- Right: Save plus secondary actions -->
       <div class="flex items-center gap-2 shrink-0 self-end sm:self-auto">
-        <button type="button" routerLink="/assets"
-          class="px-3.5 py-1.5 border border-slate-200 text-slate-600 bg-white hover:bg-slate-50 rounded-lg text-xs font-semibold transition-colors shadow-2xs active:scale-95">
-          Cancel
-        </button>
-
-        <!-- Duplicate (Edit Mode Only) -->
-        <button *ngIf="isEditMode && permissions.canManageAssets" type="button" (click)="duplicateAsset()"
-          class="px-3 py-1.5 border border-indigo-200 text-primary bg-indigo-50 hover:bg-indigo-100 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-2xs active:scale-95"
-          title="Duplicate Asset">
-          <lucide-icon name="copy" [size]="14"></lucide-icon>
-          <span>Duplicate</span>
-        </button>
-
-        <!-- Open full history (Edit Mode Only) -->
-        <button *ngIf="isEditMode && permissions.canManageAssets" type="button" (click)="openHistoryDrawer()"
-          class="px-3 py-1.5 border border-indigo-200 text-primary bg-indigo-50 hover:bg-indigo-100 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-2xs active:scale-95"
-          title="Open full asset history">
-          <lucide-icon name="history" [size]="14"></lucide-icon>
-          <span>View full history</span>
-        </button>
-
         <!-- Primary Top Submit Button (Saves and stays on edit page) -->
         <button type="button" (click)="onSubmit(false)" [disabled]="!permissions.canManageAssets || assetForm.invalid || loading"
           class="px-4 py-1.5 bg-primary hover:bg-indigo-600 text-white rounded-lg text-xs font-semibold transition-colors shadow-xs shadow-indigo-100 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 active:scale-95"
@@ -102,9 +86,34 @@
           </ng-container>
           <ng-container *ngIf="!loading">
             <lucide-icon name="save" [size]="14"></lucide-icon>
-            <span>{{ isEditMode ? 'Save Changes' : 'Create Asset' }}</span>
+            <span>{{ isEditMode ? 'Save' : 'Create' }}</span>
           </ng-container>
         </button>
+
+        <details class="asset-menu relative" data-asset-menu>
+          <summary
+            class="list-none w-8 h-8 flex items-center justify-center border border-slate-200 text-slate-500 bg-white hover:bg-slate-50 rounded-lg cursor-pointer active:scale-95"
+            title="More actions" aria-label="More asset actions">
+            <lucide-icon name="more-vertical" [size]="16"></lucide-icon>
+          </summary>
+          <div class="absolute right-0 mt-1.5 w-48 bg-white border border-slate-200 rounded-xl shadow-lg z-50 p-1">
+            <button type="button" routerLink="/assets" (click)="closeAssetMenus()"
+              class="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-lg text-left">
+              <lucide-icon name="x" [size]="14"></lucide-icon>
+              Cancel
+            </button>
+            <button *ngIf="isEditMode && permissions.canManageAssets" type="button" (click)="duplicateAsset(); closeAssetMenus()"
+              class="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-lg text-left">
+              <lucide-icon name="copy" [size]="14"></lucide-icon>
+              Duplicate asset
+            </button>
+            <button *ngIf="isEditMode && permissions.canManageAssets" type="button" (click)="openHistoryDrawer(); closeAssetMenus()"
+              class="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-lg text-left">
+              <lucide-icon name="history" [size]="14"></lucide-icon>
+              View full history
+            </button>
+          </div>
+        </details>
       </div>
 
     </div>
@@ -142,36 +151,58 @@
         <h3 class="text-lg font-semibold text-slate-800 mb-4 border-b border-slate-100 pb-2">Basic Details</h3>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div>
-            <label class="block text-sm font-medium text-slate-700 mb-1">Asset Name *</label>
-            <input type="text" formControlName="name" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all">
+            <label for="asset-name" class="block text-sm font-medium text-slate-700 mb-1">Asset Name *</label>
+            <input id="asset-name" type="text" formControlName="name"
+              [class.border-rose-300]="showFieldError('name')"
+              class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all">
+            <p *ngIf="showFieldError('name')" class="mt-1 text-xs text-rose-600">Asset name is required.</p>
           </div>
           <div>
-            <label class="block text-sm font-medium text-slate-700 mb-1">Serial Number *</label>
-            <input type="text" formControlName="serialNumber" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none uppercase transition-all">
+            <label for="asset-serial" class="block text-sm font-medium text-slate-700 mb-1">Serial Number *</label>
+            <input id="asset-serial" type="text" formControlName="serialNumber" (blur)="checkSerial()" (input)="serialTaken = false"
+              [class.border-rose-300]="serialTaken || showFieldError('serialNumber')"
+              class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none uppercase transition-all">
+            <p *ngIf="serialTaken" class="mt-1 text-xs text-rose-600">This serial number is already used by another asset.</p>
+            <p *ngIf="!serialTaken && showFieldError('serialNumber')" class="mt-1 text-xs text-rose-600">Serial number is required.</p>
+            <p *ngIf="serialChecking" class="mt-1 text-xs text-slate-400">Checking availability…</p>
           </div>
           <div>
-            <label class="block text-sm font-medium text-slate-700 mb-1">Category *</label>
+            <label for="asset-category" class="block text-sm font-medium text-slate-700 mb-1">Category *</label>
             <app-searchable-select 
               formControlName="categoryId" 
+              controlId="asset-category"
               [items]="categories" 
               placeholder="Select Category" 
               label="category"
               [canAdd]="permissions.canManageSettings"
               (add)="createNewCategory($event)"
             ></app-searchable-select>
+            <p *ngIf="showFieldError('categoryId')" class="mt-1 text-xs text-rose-600">Category is required.</p>
           </div>
           <div>
-            <label class="block text-sm font-medium text-slate-700 mb-1">Status</label>
-            <select formControlName="statusId" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none bg-white disabled:bg-slate-50 disabled:text-slate-500 transition-colors">
-              <option value="">Select Status</option>
-              @for (status of statuses; track status.id) {
-                <option [value]="status.id">{{ status.name }}</option>
-              }
-            </select>
-            <p *ngIf="assetForm.get('statusId')?.disabled" class="text-[10px] text-amber-600 mt-1 flex items-center font-medium">
-              <lucide-icon name="info" [size]="10" class="mr-1"></lucide-icon>
-              Status locked while asset is assigned to a user
-            </p>
+            <div *ngIf="statusLocked; else statusSelect">
+              <span class="block text-sm font-medium text-slate-700 mb-1">Status</span>
+              <div class="flex items-center justify-between gap-2 px-3 py-2 min-h-[42px] border border-slate-200 rounded-lg bg-slate-50">
+                <span class="flex items-center gap-2 text-sm font-medium text-slate-700 min-w-0">
+                  <lucide-icon name="lock" [size]="14" class="text-slate-400 shrink-0"></lucide-icon>
+                  <span class="truncate">{{ statusName }}</span>
+                </span>
+                <button type="button" (click)="focusAssignee()"
+                  class="text-xs font-semibold text-primary hover:underline whitespace-nowrap">Change assignee</button>
+              </div>
+              <p id="status-lock-hint" class="mt-1 text-xs text-slate-500">Status is set automatically while this asset is assigned.</p>
+            </div>
+            <ng-template #statusSelect>
+              <label for="asset-status" class="block text-sm font-medium text-slate-700 mb-1">Status *</label>
+              <select id="asset-status" formControlName="statusId"
+                class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none bg-white disabled:bg-slate-50 disabled:text-slate-500 transition-colors">
+                <option value="">Select Status</option>
+                @for (status of statuses; track status.id) {
+                  <option [value]="status.id">{{ status.name }}</option>
+                }
+              </select>
+              <p *ngIf="showFieldError('statusId')" class="mt-1 text-xs text-rose-600">Status is required.</p>
+            </ng-template>
           </div>
         </div>
       </div>
@@ -181,20 +212,23 @@
         <h3 class="text-lg font-semibold text-slate-800 mb-4 border-b border-slate-100 pb-2">Lifecycle & Assignment</h3>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div>
-            <label class="block text-sm font-medium text-slate-700 mb-1">Location *</label>
+            <label for="asset-location" class="block text-sm font-medium text-slate-700 mb-1">Location *</label>
             <app-searchable-select 
               formControlName="locationId" 
+              controlId="asset-location"
               [items]="locations" 
               placeholder="Select Location" 
               label="location"
               [canAdd]="permissions.canManageSettings"
               (add)="createNewLocation($event)"
             ></app-searchable-select>
+            <p *ngIf="showFieldError('locationId')" class="mt-1 text-xs text-rose-600">Location is required.</p>
           </div>
-          <div>
-            <label class="block text-sm font-medium text-slate-700 mb-1">Assignee</label>
+          <div id="assignee-field">
+            <label for="asset-assignee" class="block text-sm font-medium text-slate-700 mb-1">Assignee</label>
             <app-searchable-select 
               formControlName="assignedUserId" 
+              controlId="asset-assignee"
               [items]="users" 
               placeholder="Unassigned" 
               nullLabel="Unassigned"
@@ -254,43 +288,109 @@
           </div>
 
           <div>
-            <label class="block text-sm font-medium text-slate-700 mb-1">Notes</label>
-            <textarea formControlName="notes" rows="4" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none resize-none transition-all"></textarea>
+            <label for="asset-notes" class="block text-sm font-medium text-slate-700 mb-1">Notes</label>
+            <textarea id="asset-notes" formControlName="notes" rows="4" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none resize-none transition-all"></textarea>
           </div>
         </div>
       </div>
 
+      <!-- Delivery Document -->
       <div>
-        <h3 class="text-lg font-semibold text-slate-800 mb-4 border-b border-slate-100 pb-2">Delivery Details</h3>
-        <p class="text-xs text-slate-500 mb-4">Used when generating the asset delivery PDF. Leave a field blank to keep the value already saved on the asset.</p>
-        <p class="text-[11px] text-slate-400 -mt-2 mb-4">If Device Name or Brand / Model is blank, the PDF uses an automatic fallback (for example <span class="font-mono">ICCE-L-1234567</span> or the asset name).</p>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div>
-            <label class="block text-sm font-medium text-slate-700 mb-1">Manufacturer</label>
-            <input type="text" formControlName="manufacturer" placeholder="e.g. Dell" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-2">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h3 class="text-lg font-semibold text-slate-800 flex items-center">
+              <lucide-icon name="file-text" [size]="18" class="mr-2 text-primary"></lucide-icon>
+              Delivery Document
+            </h3>
+            <span class="hidden sm:inline-flex items-center gap-1 text-[11px] text-slate-500">
+              <lucide-icon name="lock" [size]="11"></lucide-icon>
+              Existing PDFs stay unchanged
+            </span>
           </div>
-          <div>
-            <label class="block text-sm font-medium text-slate-700 mb-1">Brand / Model</label>
-            <input type="text" formControlName="model" placeholder="e.g. Latitude 7480" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all">
+          <div class="flex flex-wrap items-center gap-2">
+            <button *ngIf="isEditMode" type="button" (click)="openGenerateDialog()" [disabled]="!canGenerateDelivery || loading"
+              class="px-3 py-1.5 min-h-[36px] border border-indigo-200 text-primary bg-indigo-50 hover:bg-indigo-100 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+              [title]="canGenerateDelivery ? 'Open the delivery document dialog' : (assignedUserId ? 'Save the asset to generate a document for the new assignee' : 'Assign an employee to generate a delivery document')">
+              <lucide-icon name="file-plus" [size]="14"></lucide-icon>
+              Generate / preview
+            </button>
+            <button type="button" (click)="deliveryExpanded = !deliveryExpanded"
+              [attr.aria-expanded]="deliveryExpanded" aria-controls="delivery-defaults"
+              class="px-3 py-1.5 min-h-[36px] border border-slate-200 text-slate-600 bg-white hover:bg-slate-50 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap">
+              <lucide-icon [name]="deliveryExpanded ? 'chevron-up' : 'chevron-down'" [size]="14"></lucide-icon>
+              {{ deliveryExpanded ? 'Hide defaults' : 'Edit defaults' }}
+            </button>
           </div>
-          <div>
-            <label class="block text-sm font-medium text-slate-700 mb-1">Device Name</label>
-            <input type="text" formControlName="deviceName" placeholder="e.g. ICCE-L-1234567" class="w-full px-4 py-2 border border-slate-200 rounded-lg font-mono focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all">
-          </div>
-          <div class="flex items-end pb-2">
-            <label class="flex items-center gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg w-full cursor-pointer">
-              <input type="checkbox" formControlName="chargerIncluded" class="w-4 h-4 text-primary border-slate-300 rounded focus:ring-primary">
-              <span class="text-sm font-medium text-slate-700">Power charger included</span>
-            </label>
-          </div>
-          <div class="md:col-span-2">
-            <label class="block text-sm font-medium text-slate-700 mb-1">Other / Accessories</label>
-            <textarea formControlName="accessories" rows="2" placeholder="e.g. Mouse, keyboard, 2 monitors, dock" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none resize-none transition-all"></textarea>
+        </div>
+
+        <p *ngIf="isEditMode && !canGenerateDelivery" class="mt-3 text-xs text-slate-500">
+          {{ assignedUserId ? 'Save the asset to generate a delivery document for the new assignee.' : 'Assign an employee to generate a delivery document.' }}
+        </p>
+
+        <div *ngIf="!deliveryExpanded" class="mt-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+          <p class="text-xs text-slate-600">
+            <span class="font-semibold text-slate-700">Effective details:</span>
+            <span class="font-mono text-[11px] ml-1">{{ deliverySummary || 'Add an asset name and serial to preview the fallbacks.' }}</span>
+          </p>
+          <p *ngIf="deliveryUsesFallback && deliverySummary" class="mt-1 text-[11px] text-slate-500">
+            Blank fields use automatic fallbacks. Choose Edit defaults to override them.
+          </p>
+        </div>
+
+        <div *ngIf="deliveryExpanded" id="delivery-defaults" class="mt-4 space-y-4">
+          <p class="text-xs text-slate-600">Saved on this asset; blank fields use the fallback shown under them. Existing documents keep the values they were generated with.</p>
+
+          <details class="text-xs text-slate-500">
+            <summary class="inline-flex items-center gap-1 cursor-pointer font-semibold text-primary hover:underline">
+              <lucide-icon name="info" [size]="13"></lucide-icon>
+              How fallbacks work
+            </summary>
+            <div class="mt-2 max-w-lg rounded-lg border border-slate-200 bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-600">
+              Serial number, category, assignee, employee ID, and department come from the asset and employee records.
+              Manufacturer, brand/model, and device name fall back to the asset name and serial number shown here.
+            </div>
+          </details>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div>
+              <label for="delivery-manufacturer" class="block text-sm font-medium text-slate-700 mb-1">Manufacturer</label>
+              <input id="delivery-manufacturer" type="text" formControlName="manufacturer" placeholder="e.g. Dell" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all">
+              <p *ngIf="!assetForm.get('manufacturer')?.value" class="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
+                <span class="inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">Auto</span>
+                <span class="font-medium text-slate-600">{{ manufacturerFallback || 'first word of the asset name' }}</span>
+              </p>
+            </div>
+            <div>
+              <label for="delivery-model" class="block text-sm font-medium text-slate-700 mb-1">Brand / Model</label>
+              <input id="delivery-model" type="text" formControlName="model" placeholder="e.g. Latitude 7480" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all">
+              <p *ngIf="!assetForm.get('model')?.value" class="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
+                <span class="inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">Auto</span>
+                <span class="font-medium text-slate-600">{{ modelFallback || 'asset name' }}</span>
+              </p>
+            </div>
+            <div>
+              <label for="delivery-device" class="block text-sm font-medium text-slate-700 mb-1">Device Name</label>
+              <input id="delivery-device" type="text" formControlName="deviceName" placeholder="e.g. ICCE-L-1234567" class="w-full px-4 py-2 border border-slate-200 rounded-lg font-mono focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all">
+              <p *ngIf="!assetForm.get('deviceName')?.value" class="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
+                <span class="inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">Auto</span>
+                <span class="font-mono font-medium text-slate-600">{{ deviceNameFallbackText }}</span>
+              </p>
+            </div>
+            <div class="flex items-center h-[42px]">
+              <label class="flex items-center gap-2 cursor-pointer select-none">
+                <input type="checkbox" formControlName="chargerIncluded" class="w-4 h-4 text-primary border-slate-300 rounded focus:ring-primary">
+                <span class="text-sm font-medium text-slate-700">Power charger included</span>
+              </label>
+            </div>
+            <div class="md:col-span-2">
+              <label for="delivery-accessories" class="block text-sm font-medium text-slate-700 mb-1">Other / Accessories</label>
+              <textarea id="delivery-accessories" formControlName="accessories" rows="2" placeholder="e.g. Mouse, keyboard, 2 monitors, dock" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none resize-none transition-all"></textarea>
+            </div>
           </div>
         </div>
       </div>
 
-      <app-asset-attachments *ngIf="isEditMode && assetId" [assetId]="assetId"></app-asset-attachments>
+      <app-asset-attachments *ngIf="isEditMode && assetId" [assetId]="assetId" headingSize="lg" [bordered]="false"></app-asset-attachments>
 
       <!-- Asset History (Edit Mode Only) -->
       @if (isEditMode && fullAsset?.assignments?.length > 0) {
@@ -354,12 +454,10 @@
                   class="px-4 py-2 border border-slate-200 text-slate-700 rounded-lg text-sm font-semibold hover:bg-slate-50 transition-colors shadow-2xs active:scale-95">
             Cancel
           </button>
-          <!-- Duplicate button (edit mode) -->
-          <button *ngIf="isEditMode && permissions.canManageAssets" type="button" (click)="duplicateAsset()"
-                  class="px-3.5 py-2 border border-indigo-200 text-primary bg-indigo-50 hover:bg-indigo-100 rounded-lg text-sm font-semibold transition-colors flex items-center gap-1.5 shadow-2xs active:scale-95">
-            <lucide-icon name="copy" [size]="15"></lucide-icon>
-            Duplicate
-          </button>
+          <span *ngIf="assetForm.dirty" class="inline-flex items-center gap-1.5 text-xs text-slate-500">
+            <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+            Unsaved changes
+          </span>
         </div>
         <button type="submit" [disabled]="!permissions.canManageAssets || assetForm.invalid || loading"
                 class="px-5 py-2 bg-primary hover:bg-indigo-600 text-white rounded-lg text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 shadow-xs shadow-indigo-100 active:scale-95">
@@ -387,4 +485,22 @@
   (confirm)="confirmLaptopAssignment()"
   (cancel)="cancelLaptopAssignment()">
 </app-confirmation-modal>
+
+<!-- Unsaved changes -->
+<app-confirmation-modal
+  [show]="showLeaveConfirm"
+  title="Leave without saving?"
+  message="This asset has unsaved changes. If you leave now, they will be lost."
+  confirmText="Discard changes"
+  cancelText="Keep editing"
+  (confirm)="confirmLeave()"
+  (cancel)="cancelLeave()">
+</app-confirmation-modal>
+
+<!-- Delivery document generation / preview -->
+<app-document-generate-dialog *ngIf="showGenerateDialog"
+  [asset]="deliveryAsset"
+  (close)="showGenerateDialog = false"
+  (generated)="showGenerateDialog = false">
+</app-document-generate-dialog>
 

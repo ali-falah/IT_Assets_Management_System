@@ -16,9 +16,13 @@ import { LucideAngularModule } from 'lucide-angular';
   ],
   template: `
     <div class="relative w-full" (clickOutside)="isOpen = false">
-      <div 
+      <button 
+        type="button"
+        [attr.id]="controlId || null"
+        [attr.aria-expanded]="isOpen"
+        aria-haspopup="listbox"
         (click)="toggleDropdown()"
-        class="w-full min-h-[42px] px-4 border border-slate-200 rounded-lg bg-white cursor-pointer flex justify-between items-center hover:border-slate-300 focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all duration-200 shadow-sm"
+        class="w-full min-h-[42px] px-4 border border-slate-200 rounded-lg bg-white cursor-pointer flex justify-between items-center text-left hover:border-slate-300 focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all duration-200 shadow-sm"
         [class.ring-2]="isOpen"
         [class.ring-primary]="isOpen"
         [class.border-primary]="isOpen"
@@ -33,7 +37,7 @@ import { LucideAngularModule } from 'lucide-angular';
             class="text-slate-400 shrink-0 transition-transform duration-200"
           ></lucide-icon>
         </div>
-      </div>
+      </button>
 
       <!-- Dropdown -->
       <div *ngIf="isOpen" 
@@ -147,6 +151,7 @@ export class SearchableSelectComponent implements ControlValueAccessor, OnChange
   @Input() items: any[] = [];
   @Input() placeholder: string = 'Select item';
   @Input() label: string = 'item';
+  @Input() controlId: string | null = null;
   @Input() nullLabel: string | null = null;
   @Input() canAdd: boolean = false;
   @Input() direction: 'up' | 'down' = 'down';

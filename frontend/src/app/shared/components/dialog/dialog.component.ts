@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, EventEmitter, HostListener, Input, Output } from '@angular/core';
+import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, EventEmitter, Input, OnDestroy, Output, ViewChild } from '@angular/core';
 import { LucideAngularModule } from 'lucide-angular';
 
 @Component({
@@ -7,7 +7,8 @@ import { LucideAngularModule } from 'lucide-angular';
   standalone: true,
   imports: [CommonModule, LucideAngularModule],
   template: `
-    <div (click)="onBackdropClick()" 
+    <div #overlay tabindex="-1"
+         (click)="onBackdropClick()" (keydown)="onKeydown($event)"
          class="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200"
          role="dialog"
          aria-modal="true">
@@ -80,7 +81,10 @@ import { LucideAngularModule } from 'lucide-angular';
   `],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class DialogComponent {
+export class DialogComponent implements AfterViewInit, OnDestroy {
+  @ViewChild('overlay') overlay?: ElementRef<HTMLElement>;
+  private previouslyFocused: HTMLElement | null = null;
+
   @Input() title = '';
   @Input() subtitle = '';
   @Input() icon = '';
@@ -105,11 +109,53 @@ export class DialogComponent {
   @Output() primaryAction = new EventEmitter<void>();
   @Output() tertiaryAction = new EventEmitter<void>();
 
-  @HostListener('document:keydown.escape')
-  onEscapeKey() {
-    if (this.closeOnEscape) {
-      this.close.emit();
+  ngAfterViewInit(): void {
+    this.previouslyFocused = document.activeElement as HTMLElement | null;
+    setTimeout(() => this.focusInitial(), 0);
+  }
+
+  ngOnDestroy(): void {
+    if (this.previouslyFocused?.isConnected) {
+      this.previouslyFocused.focus();
     }
+  }
+
+  onKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Escape' && this.closeOnEscape) {
+      event.preventDefault();
+      this.close.emit();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+
+    const focusable = this.focusableElements();
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement as HTMLElement | null;
+
+    if (event.shiftKey && (active === first || !this.overlay?.nativeElement.contains(active))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  private focusableElements(): HTMLElement[] {
+    if (!this.overlay) return [];
+    const selector = 'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    return Array.from(this.overlay.nativeElement.querySelectorAll<HTMLElement>(selector))
+      .filter(element => element.offsetParent !== null && !element.hasAttribute('hidden'));
+  }
+
+  private focusInitial(): void {
+    if (!this.overlay) return;
+    const target = this.overlay.nativeElement.querySelector<HTMLElement>(
+      'input:not([disabled]), select:not([disabled]), textarea:not([disabled])'
+    ) || this.focusableElements()[0];
+    target?.focus();
   }
 
   get maxWidthClass(): string {

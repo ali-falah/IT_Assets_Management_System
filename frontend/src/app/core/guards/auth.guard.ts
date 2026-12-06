@@ -1,5 +1,5 @@
 import { inject } from '@angular/core';
-import { CanActivateFn, Router } from '@angular/router';
+import { CanActivateFn, CanDeactivateFn, Router } from '@angular/router';
 import { Store } from '@ngrx/store';
 import { PermissionsService } from '../services/permissions.service';
 import { AuthSessionService } from '../services/auth-session.service';
@@ -40,3 +40,10 @@ function roleGuard(allowedRoles: string[], fallbackUrl: string): CanActivateFn {
 
 export const adminGuard = roleGuard(['admin'], '/dashboard');
 export const assetWriteGuard = roleGuard(['admin', 'technician'], '/assets');
+
+export interface CanComponentDeactivate {
+  canDeactivate: () => boolean | Promise<boolean>;
+}
+
+export const unsavedChangesGuard: CanDeactivateFn<CanComponentDeactivate> = component =>
+  component?.canDeactivate ? component.canDeactivate() : true;

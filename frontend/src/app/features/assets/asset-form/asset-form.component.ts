@@ -1,6 +1,6 @@
 import { Location as AngularLocation, CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, inject, OnDestroy, OnInit, ChangeDetectorRef, NgZone } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostListener, inject, OnDestroy, OnInit, ChangeDetectorRef, NgZone } from '@angular/core';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { LucideAngularModule } from 'lucide-angular';
@@ -19,13 +19,14 @@ import { PageHeaderService } from '../../../core/services/page-header.service';
 import { PageHeaderActionsDirective } from '../../../shared/directives/page-header-actions.directive';
 import { AssetAttachmentsComponent } from '../../../shared/components/asset-attachments/asset-attachments.component';
 import { AuthenticatedAssetImageComponent } from '../../../shared/components/authenticated-asset-image/authenticated-asset-image.component';
+import { DocumentGenerateDialogComponent } from '../../../shared/components/document-generate-dialog/document-generate-dialog.component';
 
 const DRAFT_KEY = 'asset_form_draft';
 
 @Component({
   selector: 'app-asset-form',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, RouterModule, LucideAngularModule, SearchableSelectComponent, ConfirmationModalComponent, PageHeaderActionsDirective, AssetAttachmentsComponent, AuthenticatedAssetImageComponent],
+  imports: [CommonModule, ReactiveFormsModule, RouterModule, LucideAngularModule, SearchableSelectComponent, ConfirmationModalComponent, PageHeaderActionsDirective, AssetAttachmentsComponent, AuthenticatedAssetImageComponent, DocumentGenerateDialogComponent],
   templateUrl: './asset-form.component.html',
   styleUrls: ['./asset-form.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -66,14 +67,29 @@ export class AssetFormComponent implements OnInit, OnDestroy {
   draftInfo: { savedAt: Date; data: any } | null = null;
   showDraftBanner = false;
   private formSub?: Subscription;
+  private statusSub?: Subscription;
 
   // Drag & Drop
   isDragging = false;
+
+  // Delivery document dialog
+  showGenerateDialog = false;
+  deliveryExpanded = false;
+  private pendingGenerate = false;
+
+  // Unsaved changes handling
+  private pendingLeave: ((value: boolean) => void) | null = null;
+  showLeaveConfirm = false;
+
+  // Serial availability check
+  serialTaken = false;
+  serialChecking = false;
 
   ngOnInit() {
     this.initForm();
     this.loadMasterData();
     this.updateHeader();
+    this.statusSub = this.assetForm.get('assignedUserId')?.valueChanges.subscribe(() => this.syncStatusLock());
 
     this.assetId = this.route.snapshot.paramMap.get('id');
     if (this.assetId) {
@@ -117,6 +133,18 @@ export class AssetFormComponent implements OnInit, OnDestroy {
 
   ngOnDestroy() {
     this.formSub?.unsubscribe();
+    this.statusSub?.unsubscribe();
+  }
+
+  private syncStatusLock(): void {
+    const control = this.assetForm?.get('statusId');
+    if (!control) return;
+    if (this.assignedUserId) {
+      control.disable({ emitEvent: false });
+    } else {
+      control.enable({ emitEvent: false });
+    }
+    this.cdr.markForCheck();
   }
 
   // ── Draft Management ──────────────────────────────────────────────
@@ -192,6 +220,213 @@ export class AssetFormComponent implements OnInit, OnDestroy {
     reader.readAsDataURL(file);
   }
 
+  // ── Delivery document helpers ────────────────────────────────────
+
+  get assignedUserId(): string | null {
+    return this.assetForm?.get('assignedUserId')?.value || null;
+  }
+
+  get canGenerateDelivery(): boolean {
+    return this.isEditMode
+      && !!this.assetId
+      && !!this.assignedUserId
+      && this.assignedUserId === (this.fullAsset?.assignedUserId || null);
+  }
+
+  get manufacturerFallback(): string {
+    const name = (this.assetForm?.get('name')?.value || '').trim();
+    return name ? name.split(/\s+/)[0] : '';
+  }
+
+  get statusLocked(): boolean {
+    return !!this.assetForm?.get('statusId')?.disabled;
+  }
+
+  get statusName(): string {
+    const statusId = this.assetForm?.get('statusId')?.value;
+    return this.statuses.find(status => status.id === statusId)?.name
+      || this.fullAsset?.status?.name
+      || 'Assigned';
+  }
+
+  get deliverySummary(): string {
+    return [
+      this.effectiveManufacturer,
+      this.effectiveModel,
+      this.effectiveDeviceName,
+    ].filter(Boolean).join(' · ');
+  }
+
+  get deliveryUsesFallback(): boolean {
+    const form = this.assetForm;
+    return !form?.get('manufacturer')?.value
+      || !form?.get('model')?.value
+      || !form?.get('deviceName')?.value;
+  }
+
+  get effectiveManufacturer(): string {
+    return (this.assetForm?.get('manufacturer')?.value || '').trim() || this.manufacturerFallback;
+  }
+
+  get effectiveModel(): string {
+    return (this.assetForm?.get('model')?.value || '').trim() || this.modelFallback;
+  }
+
+  get effectiveDeviceName(): string {
+    return (this.assetForm?.get('deviceName')?.value || '').trim() || this.deviceNameFallback;
+  }
+
+  showFieldError(controlName: string): boolean {
+    const control = this.assetForm?.get(controlName);
+    return !!control && control.invalid && (control.touched || control.dirty);
+  }
+
+  checkSerial(): void {
+    const serial = (this.assetForm?.get('serialNumber')?.value || '').trim().toUpperCase();
+    if (!serial || !this.permissions.canManageAssets) {
+      this.serialTaken = false;
+      this.serialChecking = false;
+      return;
+    }
+    this.serialChecking = true;
+    this.assetService.getAssetBySerial(serial).subscribe({
+      next: asset => {
+        this.serialTaken = !!asset?.id && asset.id !== this.assetId;
+        this.serialChecking = false;
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        this.serialTaken = false;
+        this.serialChecking = false;
+        this.cdr.markForCheck();
+      },
+    });
+  }
+
+  focusAssignee(): void {
+    const field = document.getElementById('assignee-field');
+    field?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(() => field?.querySelector<HTMLElement>('[role="combobox"], input, button')?.focus(), 350);
+  }
+
+  get modelFallback(): string {
+    return (this.assetForm?.get('name')?.value || '').trim();
+  }
+
+  get deviceNameFallback(): string {
+    const serial = (this.assetForm?.get('serialNumber')?.value || '').trim();
+    if (!serial) return '';
+    const categoryName = this.categories.find(
+      category => category.id === this.assetForm?.get('categoryId')?.value,
+    )?.name || '';
+    const category = categoryName.toLowerCase();
+    const prefix = category.includes('laptop')
+      ? 'L'
+      : category.includes('desktop')
+        ? 'D'
+        : category.includes('monitor')
+          ? 'M'
+          : 'A';
+    return `ICCE-${prefix}-${serial}`;
+  }
+
+  get deviceNameFallbackText(): string {
+    return this.deviceNameFallback || 'ICCE-L-<serial>';
+  }
+
+  get deliveryAsset(): any {
+    const form = this.assetForm;
+    const assignedUserId = this.assignedUserId;
+    const category = this.categories.find(
+      item => item.id === form?.get('categoryId')?.value,
+    ) || this.fullAsset?.category;
+    const assignedUser = this.users.find(user => user.id === assignedUserId)
+      || this.fullAsset?.assignedUser
+      || null;
+
+    return {
+      ...(this.fullAsset || {}),
+      id: this.assetId,
+      name: form?.get('name')?.value || this.fullAsset?.name || '',
+      serialNumber: form?.get('serialNumber')?.value || this.fullAsset?.serialNumber || '',
+      manufacturer: form?.get('manufacturer')?.value || '',
+      model: form?.get('model')?.value || '',
+      deviceName: form?.get('deviceName')?.value || '',
+      chargerIncluded: !!form?.get('chargerIncluded')?.value,
+      accessories: form?.get('accessories')?.value || '',
+      category,
+      assignedUserId,
+      assignedUser,
+    };
+  }
+
+  openGenerateDialog(): void {
+    if (!this.canGenerateDelivery) return;
+    // The dialog and the server must read the same asset values, so save
+    // pending edits before opening it.
+    if (this.assetForm.dirty) {
+      if (this.assetForm.invalid) {
+        this.assetForm.markAllAsTouched();
+        this.notifyError('Fix the highlighted fields before generating a document.');
+        return;
+      }
+      this.pendingGenerate = true;
+      void this.onSubmit(false);
+      return;
+    }
+    this.showGenerateDialog = true;
+  }
+
+  // ── Unsaved changes ───────────────────────────────────────────────
+
+  canDeactivate(): boolean | Promise<boolean> {
+    if (!this.isEditMode || this.canLeavePage()) return true;
+    if (this.showLeaveConfirm) return false;
+    this.showLeaveConfirm = true;
+    this.cdr.markForCheck();
+    return new Promise<boolean>(resolve => {
+      this.pendingLeave = resolve;
+    });
+  }
+
+  private canLeavePage(): boolean {
+    return !this.assetForm?.dirty || this.loading;
+  }
+
+  confirmLeave(): void {
+    this.showLeaveConfirm = false;
+    this.assetForm?.markAsPristine();
+    this.pendingLeave?.(true);
+    this.pendingLeave = null;
+  }
+
+  cancelLeave(): void {
+    this.showLeaveConfirm = false;
+    this.pendingLeave?.(false);
+    this.pendingLeave = null;
+  }
+
+  @HostListener('window:beforeunload', ['$event'])
+  onBeforeUnload(event: BeforeUnloadEvent): void {
+    if (!this.isEditMode || this.canLeavePage()) return;
+    event.preventDefault();
+    event.returnValue = '';
+  }
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    const target = event.target as Node;
+    document.querySelectorAll<HTMLDetailsElement>('details[data-asset-menu][open]').forEach(menu => {
+      if (!menu.contains(target)) menu.removeAttribute('open');
+    });
+  }
+
+  @HostListener('document:keydown.escape')
+  closeAssetMenus(): void {
+    document.querySelectorAll<HTMLDetailsElement>('details[data-asset-menu][open]')
+      .forEach(menu => menu.removeAttribute('open'));
+  }
+
   // ── Standard Methods ──────────────────────────────────────────────
 
   goBack() {
@@ -243,7 +478,7 @@ export class AssetFormComponent implements OnInit, OnDestroy {
     });
   }
 
-  loadAssetData(id: string) {
+  loadAssetData(id: string, onLoaded?: () => void) {
     this.assetService.getAsset(id).subscribe({
       next: (asset) => {
         this.fullAsset = asset;
@@ -270,9 +505,11 @@ export class AssetFormComponent implements OnInit, OnDestroy {
         if (asset.imageUrl) {
           this.imageUrl = asset.imageUrl;
         }
+        this.assetForm.markAsPristine();
         this.updateHeader();
         this.cdr.markForCheck();
         this.cdr.detectChanges();
+        onLoaded?.();
       },
       error: () => {
         this.notifyError('Failed to load asset details');
@@ -363,6 +600,10 @@ export class AssetFormComponent implements OnInit, OnDestroy {
       this.assetForm.markAllAsTouched();
       return;
     }
+    if (this.serialTaken) {
+      this.notifyError('This serial number is already used by another asset.', 'Duplicate Serial');
+      return;
+    }
 
     const formValue = { 
       ...this.assetForm.getRawValue(),
@@ -377,6 +618,7 @@ export class AssetFormComponent implements OnInit, OnDestroy {
       category: { name: this.categories.find(category => category.id === formValue.categoryId)?.name }
     };
     if (isDirectLaptopTransfer(assignmentAsset, formValue.assignedUserId)) {
+      this.pendingGenerate = false;
       this.notifyError(DIRECT_LAPTOP_TRANSFER_MESSAGE, 'Transfer Blocked', { timeOut: 6000 });
       return;
     }
@@ -431,11 +673,18 @@ export class AssetFormComponent implements OnInit, OnDestroy {
         await this.assetService.updateAsset(this.assetId, formValue).toPromise();
         this.notifySuccess('Asset updated successfully');
         this.clearDraft();
+        this.assetForm.markAsPristine();
         if (navigateAfterSave) {
           this.router.navigate(['/assets']);
         } else {
           this.selectedFile = null;
-          this.loadAssetData(this.assetId);
+          const openGenerate = this.pendingGenerate;
+          this.pendingGenerate = false;
+          this.loadAssetData(this.assetId, () => {
+            if (!openGenerate) return;
+            this.showGenerateDialog = true;
+            this.cdr.markForCheck();
+          });
         }
       } else {
         const created = await this.assetService.createAsset(formValue).toPromise();
@@ -448,6 +697,7 @@ export class AssetFormComponent implements OnInit, OnDestroy {
         }
       }
     } catch (error: any) {
+      this.pendingGenerate = false;
       this.notifyError(error?.error?.message || (this.isEditMode ? 'Failed to update asset' : 'Failed to create asset'));
     } finally {
       this.loading = false;
@@ -466,6 +716,7 @@ export class AssetFormComponent implements OnInit, OnDestroy {
   cancelLaptopAssignment(): void {
     this.showLaptopWarningModal = false;
     this.pendingSubmission = null;
+    this.pendingGenerate = false;
     this.notifyInfo('Assignment cancelled');
   }
 
