@@ -139,4 +139,12 @@ export class DocumentService {
     formData.append('file', file);
     return this.http.post<any>(`${this.baseUrl}/${id}/signed`, formData).pipe(map(res => unwrap<GeneratedDocument>(res)));
   }
+
+  deleteSigned(id: string): Observable<GeneratedDocument> {
+    return this.http.delete<any>(`${this.baseUrl}/${id}/signed`).pipe(map(res => unwrap<GeneratedDocument>(res)));
+  }
+
+  deleteDocument(id: string): Observable<{ success: boolean }> {
+    return this.http.delete<any>(`${this.baseUrl}/${id}`).pipe(map(res => unwrap<{ success: boolean }>(res)));
+  }
 }

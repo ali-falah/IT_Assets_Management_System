@@ -81,6 +81,8 @@ export interface DashboardActivity {
   isUserEvent?: boolean;
   changes?: any;
   diffList?: ActivityDiffItem[];
+  documentVersion?: number;
+  groupCount?: number;
   date: Date;
 }
 
@@ -358,6 +360,8 @@ export class DashboardComponent implements OnInit {
             }
 
             const diffList = this.getDiffList(l.meta?.changes, secondaryId, secondaryName);
+            const rawVersion = l.meta?.['version'];
+            const documentVersion = rawVersion == null ? undefined : Number(rawVersion) || undefined;
 
             return {
               id: l.id,
@@ -373,6 +377,7 @@ export class DashboardComponent implements OnInit {
               isUserEvent: isUser,
               changes: l.meta?.changes,
               diffList: diffList,
+              documentVersion,
               date: new Date(l.createdAt)
             };
           });
@@ -434,8 +439,7 @@ export class DashboardComponent implements OnInit {
         }
 
         this.recentActivity = [...fromLogs, ...fromAssignments]
-          .sort((a, b) => b.date.getTime() - a.date.getTime())
-          .slice(0, 8);
+          .sort((a, b) => b.date.getTime() - a.date.getTime());
 
         this.loading = false;
         this.cdr.markForCheck();
@@ -448,7 +452,17 @@ export class DashboardComponent implements OnInit {
     });
   }
 
-  actionLabel(action: string): string {
+  actionLabel(action: string, count = 1): string {
+    if (count > 1) {
+      const groupedLabels: Record<string, string> = {
+        document_deleted: 'Documents Deleted',
+        document_generated: 'Documents Generated',
+        document_regenerated: 'Documents Regenerated',
+        document_signed_uploaded: 'Signed Copies Uploaded',
+        document_signed_deleted: 'Signed Copies Deleted',
+      };
+      if (groupedLabels[action]) return groupedLabels[action];
+    }
     const labels: Record<string, string> = {
       asset_created: 'Asset Added',
       asset_updated: 'Asset Updated',
@@ -460,6 +474,11 @@ export class DashboardComponent implements OnInit {
       user_created: 'User Added',
       user_updated: 'User Updated',
       user_deleted: 'User Deleted',
+      document_generated: 'Document Generated',
+      document_regenerated: 'Document Regenerated',
+      document_signed_uploaded: 'Signed Copy Uploaded',
+      document_signed_deleted: 'Signed Copy Deleted',
+      document_deleted: 'Document Deleted',
     };
     return labels[action] || action.replace(/_/g, ' ').toUpperCase();
   }
@@ -476,63 +495,141 @@ export class DashboardComponent implements OnInit {
       user_created: 'user-plus',
       user_updated: 'user-check',
       user_deleted: 'user-minus',
+      document_generated: 'file-plus',
+      document_regenerated: 'refresh-cw',
+      document_signed_uploaded: 'upload',
+      document_signed_deleted: 'trash-2',
+      document_deleted: 'trash-2',
     };
     return icons[action] || 'clock';
   }
 
   actionColor(action: string): string {
-    if (action === 'asset_created' || action === 'user_created' || action === 'asset_imported') {
+    if (action === 'asset_created' || action === 'user_created' || action === 'asset_imported' || action === 'document_signed_uploaded') {
       return 'bg-emerald-50 text-emerald-700 border-emerald-200';
     }
-    if (action === 'asset_deleted' || action === 'user_deleted') {
+    if (action === 'asset_deleted' || action === 'user_deleted' || action === 'document_deleted' || action === 'document_signed_deleted') {
       return 'bg-rose-50 text-rose-700 border-rose-200';
     }
-    if (action === 'asset_assigned') {
+    if (action === 'asset_assigned' || action === 'document_generated') {
       return 'bg-indigo-50 text-indigo-700 border-indigo-200';
     }
     if (action === 'asset_returned') {
       return 'bg-teal-50 text-teal-700 border-teal-200';
     }
-    if (action === 'asset_updated' || action === 'asset_bulk_updated' || action === 'user_updated') {
+    if (action === 'asset_updated' || action === 'asset_bulk_updated' || action === 'user_updated' || action === 'document_regenerated') {
       return 'bg-amber-50 text-amber-700 border-amber-200';
     }
     return 'bg-slate-50 text-slate-700 border-slate-200';
   }
 
   actionBadgeClass(action: string): string {
-    if (action === 'asset_created' || action === 'user_created' || action === 'asset_imported') {
+    if (action === 'asset_created' || action === 'user_created' || action === 'asset_imported' || action === 'document_signed_uploaded') {
       return 'bg-emerald-100/70 text-emerald-800 border border-emerald-200/60';
     }
-    if (action === 'asset_deleted' || action === 'user_deleted') {
+    if (action === 'asset_deleted' || action === 'user_deleted' || action === 'document_deleted' || action === 'document_signed_deleted') {
       return 'bg-rose-100/70 text-rose-800 border border-rose-200/60';
     }
-    if (action === 'asset_assigned') {
+    if (action === 'asset_assigned' || action === 'document_generated') {
       return 'bg-indigo-100/70 text-indigo-800 border border-indigo-200/60';
     }
     if (action === 'asset_returned') {
       return 'bg-teal-100/70 text-teal-800 border border-teal-200/60';
     }
-    if (action === 'asset_updated' || action === 'asset_bulk_updated' || action === 'user_updated') {
+    if (action === 'asset_updated' || action === 'asset_bulk_updated' || action === 'user_updated' || action === 'document_regenerated') {
       return 'bg-amber-100/70 text-amber-800 border border-amber-200/60';
     }
     return 'bg-slate-100 text-slate-800 border border-slate-200';
   }
 
-  activityFilter: 'all' | 'assets' | 'assignments' | 'users' = 'all';
+  activityFilter: 'key' | 'assets' | 'assignments' | 'documents' | 'users' = 'key';
 
   get filteredRecentActivity() {
     let list = this.recentActivity;
-    if (this.activityFilter === 'assets') {
+    if (this.activityFilter === 'key') {
+      list = list.filter(activity => this.isKeyEvent(activity));
+    } else if (this.activityFilter === 'assets') {
       list = list.filter(a => a.action.startsWith('asset_') && a.action !== 'asset_assigned' && a.action !== 'asset_returned');
     } else if (this.activityFilter === 'assignments') {
       list = list.filter(a => a.action === 'asset_assigned' || a.action === 'asset_returned');
+    } else if (this.activityFilter === 'documents') {
+      list = list.filter(a => a.action.startsWith('document_'));
     } else if (this.activityFilter === 'users') {
       list = list.filter(a => a.action.startsWith('user_'));
     }
-    return list.slice(0, 6);
+    return this.groupActivities(list).slice(0, 5);
   }
 
-  setActivityFilter(filter: 'all' | 'assets' | 'assignments' | 'users') {
+  private isKeyEvent(activity: DashboardActivity): boolean {
+    if (activity.action.startsWith('document_')) return false;
+    const isRoutineNameEdit = activity.action === 'asset_updated'
+      && !!activity.diffList?.length
+      && activity.diffList.every(diff => diff.field === 'Name');
+    return !isRoutineNameEdit;
+  }
+
+  private groupActivities(list: DashboardActivity[]): DashboardActivity[] {
+    const groupable = new Set([
+      'document_deleted',
+      'document_generated',
+      'document_regenerated',
+      'document_signed_uploaded',
+      'document_signed_deleted',
+    ]);
+    const windowMs = 10 * 60 * 1000;
+    const grouped: DashboardActivity[] = [];
+    let lastKey: string | null = null;
+
+    for (const activity of list) {
+      const key = groupable.has(activity.action)
+        ? `${activity.action}:${activity.entityId || activity.entityName || 'unknown'}`
+        : null;
+      const previous = grouped[grouped.length - 1];
+      if (key && lastKey === key && previous && Math.abs(previous.date.getTime() - activity.date.getTime()) <= windowMs) {
+        grouped[grouped.length - 1] = {
+          ...previous,
+          groupCount: (previous.groupCount || 1) + 1,
+        };
+      } else {
+        grouped.push({ ...activity, groupCount: 1 });
+        lastKey = key;
+      }
+    }
+    return grouped;
+  }
+
+  friendlyMessage(activity: DashboardActivity): string {
+    const count = activity.groupCount || 1;
+    const version = activity.documentVersion;
+    if (activity.action === 'document_deleted') {
+      return count > 1
+        ? `${count} document versions deleted`
+        : (version ? `Delivery document v${version} deleted` : 'Delivery document deleted');
+    }
+    if (activity.action === 'document_signed_deleted') {
+      return count > 1
+        ? `${count} signed copies deleted`
+        : (version ? `Signed copy for document v${version} deleted` : 'Signed copy deleted');
+    }
+    if (activity.action === 'document_signed_uploaded') {
+      return count > 1
+        ? `${count} signed copies uploaded`
+        : (version ? `Signed copy uploaded for document v${version}` : 'Signed copy uploaded');
+    }
+    if (activity.action === 'document_generated') {
+      return count > 1
+        ? `${count} document versions generated`
+        : (version ? `Delivery document v${version} generated` : 'Delivery document generated');
+    }
+    if (activity.action === 'document_regenerated') {
+      return count > 1
+        ? `${count} document versions regenerated`
+        : (version ? `Delivery document v${version} regenerated` : 'Delivery document regenerated');
+    }
+    return activity.message;
+  }
+
+  setActivityFilter(filter: 'key' | 'assets' | 'assignments' | 'documents' | 'users') {
     this.activityFilter = filter;
     this.cdr.markForCheck();
   }

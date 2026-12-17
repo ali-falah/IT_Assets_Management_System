@@ -5,7 +5,7 @@
   </div>
 
   <!-- Slide-Over Panel Container -->
-  <div class="fixed inset-y-0 right-0 max-w-full w-full sm:w-[500px] bg-white shadow-2xl z-50 flex flex-col border-l border-slate-200 animate-in slide-in-from-right duration-300">
+  <div class="fixed inset-y-0 right-0 max-w-full w-full sm:w-[625px] bg-white shadow-2xl z-50 flex flex-col border-l border-slate-200 animate-in slide-in-from-right duration-300">
 
   <!-- Drawer Header -->
   <div class="p-4 sm:px-5 bg-slate-50/90 border-b border-slate-200/90 flex items-center justify-between shrink-0">
@@ -282,9 +282,9 @@
 
     </ng-container>
 
-    <ng-container *ngIf="activeTab === 'documents'">
+    <div *ngIf="activeTab === 'documents'" class="animate-in fade-in duration-300">
       <app-document-list [asset]="asset" [employee]="asset?.assignedUser || null"></app-document-list>
-    </ng-container>
+    </div>
 
     <ng-container *ngIf="activeTab === 'history'">
     <!-- Assignment History Timeline (If Available) -->

@@ -405,8 +405,65 @@ export class DocumentsService {
       entityName: document.asset?.name || document.pdfFileName,
       secondaryId: document.id,
       secondaryName: file.originalname,
+      meta: { documentId: document.id, version: document.version },
     });
     return saved;
+  }
+
+  async deleteSigned(id: string) {
+    const document = await this.getDocument(id);
+    if (!document.signedObjectKey) {
+      throw new NotFoundException('This document has no signed copy to delete');
+    }
+    const signedFileName = document.signedFileName;
+    await this.filesService
+      .removeObject(document.signedObjectKey)
+      .catch(() => undefined);
+    document.signedObjectKey = null;
+    document.signedMimeType = null;
+    document.signedFileName = null;
+    document.signedById = null;
+    document.signedAt = null;
+    document.status = 'generated';
+    await this.documentsRepository.save(document);
+    await this.activityLogs.log({
+      action: 'document_signed_deleted',
+      message: `Signed copy${signedFileName ? ` "${signedFileName}"` : ''} deleted for ${document.pdfFileName}`,
+      entityId: document.assetId || document.id,
+      entityName: document.asset?.name || document.pdfFileName,
+      secondaryId: document.id,
+      secondaryName: document.employee?.name || document.pdfFileName,
+      meta: { documentId: document.id, version: document.version, signedFileName },
+    });
+    return this.getDocument(document.id);
+  }
+
+  async remove(id: string) {
+    const document = await this.getDocument(id);
+    const objectKeys = [document.pdfObjectKey, document.signedObjectKey].filter(
+      (key): key is string => !!key,
+    );
+    await Promise.all(
+      objectKeys.map(key =>
+        this.filesService.removeObject(key).catch(() => undefined),
+      ),
+    );
+    await this.documentsRepository.delete(document.id);
+    await this.activityLogs.log({
+      action: 'document_deleted',
+      message: `Delivery document ${document.pdfFileName} (v${document.version}) was deleted`,
+      entityId: document.assetId || document.id,
+      entityName: document.asset?.name || document.pdfFileName,
+      secondaryId: document.employeeId || undefined,
+      secondaryName: document.employee?.name || undefined,
+      meta: {
+        documentId: document.id,
+        version: document.version,
+        pdfFileName: document.pdfFileName,
+        signedFileName: document.signedFileName,
+      },
+    });
+    return { success: true };
   }
 
   private async createDocument(

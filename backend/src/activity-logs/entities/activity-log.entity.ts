@@ -21,6 +21,8 @@ export type ActivityAction =
   | 'document_generated'
   | 'document_regenerated'
   | 'document_signed_uploaded'
+  | 'document_signed_deleted'
+  | 'document_deleted'
   | 'document_template_updated';
 
 @Entity('activity_logs')

@@ -1,6 +1,6 @@
 import { Location as AngularLocation, CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, HostListener, inject, OnDestroy, OnInit, ChangeDetectorRef, NgZone } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostListener, inject, OnDestroy, OnInit, ChangeDetectorRef, NgZone, ViewChild } from '@angular/core';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { LucideAngularModule } from 'lucide-angular';
@@ -20,13 +20,15 @@ import { PageHeaderActionsDirective } from '../../../shared/directives/page-head
 import { AssetAttachmentsComponent } from '../../../shared/components/asset-attachments/asset-attachments.component';
 import { AuthenticatedAssetImageComponent } from '../../../shared/components/authenticated-asset-image/authenticated-asset-image.component';
 import { DocumentGenerateDialogComponent } from '../../../shared/components/document-generate-dialog/document-generate-dialog.component';
+import { DocumentListComponent } from '../../../shared/components/document-list/document-list.component';
 
 const DRAFT_KEY = 'asset_form_draft';
+type AssetFormTab = 'details' | 'documents' | 'history';
 
 @Component({
   selector: 'app-asset-form',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, RouterModule, LucideAngularModule, SearchableSelectComponent, ConfirmationModalComponent, PageHeaderActionsDirective, AssetAttachmentsComponent, AuthenticatedAssetImageComponent, DocumentGenerateDialogComponent],
+  imports: [CommonModule, ReactiveFormsModule, RouterModule, LucideAngularModule, SearchableSelectComponent, ConfirmationModalComponent, PageHeaderActionsDirective, AssetAttachmentsComponent, AuthenticatedAssetImageComponent, DocumentGenerateDialogComponent, DocumentListComponent],
   templateUrl: './asset-form.component.html',
   styleUrls: ['./asset-form.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -50,6 +52,7 @@ export class AssetFormComponent implements OnInit, OnDestroy {
   isEditMode = false;
   assetId: string | null = null;
   loading = false;
+  activeTab: AssetFormTab = 'details';
   
   categories: Category[] = [];
   locations: Location[] = [];
@@ -76,6 +79,7 @@ export class AssetFormComponent implements OnInit, OnDestroy {
   showGenerateDialog = false;
   deliveryExpanded = false;
   private pendingGenerate = false;
+  @ViewChild(DocumentListComponent) private documentList?: DocumentListComponent;
 
   // Unsaved changes handling
   private pendingLeave: ((value: boolean) => void) | null = null;
@@ -360,6 +364,11 @@ export class AssetFormComponent implements OnInit, OnDestroy {
     };
   }
 
+  refreshDocuments(): void {
+    this.showGenerateDialog = false;
+    this.documentList?.load();
+  }
+
   openGenerateDialog(): void {
     if (!this.canGenerateDelivery) return;
     // The dialog and the server must read the same asset values, so save
@@ -516,6 +525,12 @@ export class AssetFormComponent implements OnInit, OnDestroy {
         this.router.navigate(['/assets']);
       }
     });
+  }
+
+  setActiveTab(tab: AssetFormTab): void {
+    if (this.activeTab === tab) return;
+    this.activeTab = tab;
+    this.cdr.markForCheck();
   }
 
   private updateHeader(): void {

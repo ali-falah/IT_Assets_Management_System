@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Post,
@@ -93,6 +94,20 @@ export class DocumentsController {
       type: result.mimeType,
       disposition: `attachment; filename="${safeName}"`,
     });
+  }
+
+  @Delete(':id/signed')
+  @Roles('admin', 'technician')
+  @ApiOperation({ summary: 'Delete the uploaded signed copy of a document' })
+  deleteSigned(@Param('id') id: string) {
+    return this.documentsService.deleteSigned(id);
+  }
+
+  @Delete(':id')
+  @Roles('admin', 'technician')
+  @ApiOperation({ summary: 'Delete a generated delivery document' })
+  remove(@Param('id') id: string) {
+    return this.documentsService.remove(id);
   }
 
   @Post(':id/signed')
