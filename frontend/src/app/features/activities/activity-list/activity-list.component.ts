@@ -6,7 +6,6 @@ import { LucideAngularModule } from 'lucide-angular';
 import { ToastrService } from 'ngx-toastr';
 import { forkJoin, from, of, catchError, map } from 'rxjs';
 import { ActivityLogService, ActivityStats } from '../../../core/services/activity-log.service';
-import { AssignmentService } from '../../../core/services/assignment.service';
 import { Asset, AssetService } from '../../../core/services/asset.service';
 import { AssetOfflineService } from '../../../core/services/asset-offline.service';
 import { ExcelExportService } from '../../../shared/services/excel-export.service';
@@ -40,6 +39,7 @@ export interface UnifiedActivity {
   secondaryName?: string;
   assetSerialNumber?: string;
   ownerName?: string;
+  ownerUserId?: string;
   actorId?: string;
   actorName?: string;
   date: Date;
@@ -68,7 +68,6 @@ export interface TimelineGroup {
 export class ActivityListComponent implements OnInit {
   private pageHeaderService = inject(PageHeaderService);
   private activityLogService = inject(ActivityLogService);
-  private assignmentService = inject(AssignmentService);
   private assetService = inject(AssetService);
   private assetOffline = inject(AssetOfflineService);
   private excelExportService = inject(ExcelExportService);
@@ -612,79 +611,78 @@ export class ActivityListComponent implements OnInit {
     this.loading = true;
 
     forkJoin({
-      logs: this.activityLogService.getAll(500),
-      assignments: this.assignmentService.getAssignments(),
+      logs: this.activityLogService.getAllPages(1000),
       assets: from(this.assetOffline.getAll()).pipe(
         catchError(() => of([]))
       ),
       users: this.userService.getUsers().pipe(catchError(() => of([])))
     }).subscribe({
-      next: ({ logs, assignments, assets, users }) => {
+      next: ({ logs, assets, users }) => {
           this.users = users || [];
           this.allAssets = assets || [];
           const assetMap = new Map<string, Asset>();
           (assets || []).forEach(asset => {
             assetMap.set(asset.id, asset);
           });
+          const findUserById = (id?: string) => id ? this.users.find(u => u.id === id) : undefined;
+          const findUserByName = (name?: string) => {
+            const clean = (name || '').trim().toLowerCase();
+            return clean ? this.users.find(u => u.name?.toLowerCase().trim() === clean) : undefined;
+          };
 
-          // 1. Build unified list from ActivityLog table
           const fromLogs: UnifiedActivity[] = (logs || []).map(l => {
-            let serial = '';
-            let owner = '';
+            const isUser = l.action.startsWith('user_');
+            const isTemplateEvent = l.action === 'document_template_updated';
             let secondaryId = l.secondaryId;
             let secondaryName = l.secondaryName;
-            const isUser = l.action.startsWith('user_');
             let resolvedEntityId = l.entityId;
+            let serial = l.meta?.serialNumber || '';
 
-            if (l.action.startsWith('asset_')) {
+            if (!isUser && !isTemplateEvent) {
               if (!resolvedEntityId && l.meta?.['assetId']) {
                 resolvedEntityId = l.meta['assetId'];
               }
-              const asset = resolvedEntityId ? assetMap.get(resolvedEntityId) : null;
-              if (asset) {
-                serial = asset.serialNumber || '';
-                owner = asset.assignedUser?.name || 'Stock';
-                if (!secondaryId && asset.assignedUserId) {
-                  secondaryId = asset.assignedUserId;
-                  secondaryName = asset.assignedUser?.name;
-                }
+              if (!resolvedEntityId && serial) {
+                resolvedEntityId = (assets || []).find(a => a.serialNumber === serial)?.id || resolvedEntityId;
+              }
+              if (!resolvedEntityId && l.action.startsWith('asset_') && l.entityName) {
+                resolvedEntityId = (assets || []).find(
+                  a => a.name?.toLowerCase().trim() === l.entityName.toLowerCase().trim()
+                )?.id || resolvedEntityId;
               }
             }
 
-            if (l.meta?.serialNumber) {
-              serial = l.meta.serialNumber;
+            const asset = !isUser && !isTemplateEvent && resolvedEntityId
+              ? assetMap.get(resolvedEntityId)
+              : undefined;
+            if (!serial && asset) {
+              serial = asset.serialNumber || '';
             }
-            if (l.meta?.assignedUser) {
-              owner = l.meta.assignedUser;
-            }
-            if (l.meta?.changes?.['assignedUser']?.to) {
-              owner = l.meta.changes['assignedUser'].to;
-              if (!secondaryName) {
-                secondaryName = l.meta.changes['assignedUser'].to;
+
+            let ownerName = typeof l.meta?.assignedUser === 'string' ? l.meta.assignedUser.trim() : '';
+            let ownerUserId: string | undefined;
+            const assignedChangeTo = l.meta?.changes?.['assignedUser']?.to;
+            if (assignedChangeTo) ownerName = assignedChangeTo;
+
+            if (l.action === 'asset_assigned') {
+              const targetUser = (secondaryId ? findUserById(secondaryId) : undefined) || findUserByName(secondaryName);
+              ownerName = targetUser?.name || l.meta?.assignedUser || secondaryName || asset?.assignedUser?.name || 'Assigned';
+              ownerUserId = targetUser?.id || secondaryId || asset?.assignedUserId || undefined;
+            } else if (l.action === 'asset_returned') {
+              ownerName = 'Stock';
+              ownerUserId = undefined;
+            } else if (!isUser && !isTemplateEvent) {
+              if (!ownerName && asset) ownerName = asset.assignedUser?.name || 'Stock';
+              if (ownerName === 'Stock') {
+                ownerUserId = undefined;
+              } else if (ownerName) {
+                ownerUserId = findUserByName(ownerName)?.id || asset?.assignedUserId || undefined;
+              } else if (asset?.assignedUserId) {
+                ownerUserId = asset.assignedUserId;
               }
             }
 
-            if (l.action.startsWith('asset_') && !resolvedEntityId && serial) {
-              const matched = (assets || []).find(a => a.serialNumber === serial);
-              if (matched) resolvedEntityId = matched.id;
-            }
-
-            if (l.action.startsWith('asset_') && !resolvedEntityId && l.entityName) {
-              const matched = (assets || []).find(
-                a => a.name?.toLowerCase().trim() === l.entityName.toLowerCase().trim()
-              );
-              if (matched) resolvedEntityId = matched.id;
-            }
-
-            if (owner && owner !== 'Stock' && !secondaryId) {
-              const matchedUser = this.users.find(u => u.name.toLowerCase().trim() === owner.toLowerCase().trim());
-              if (matchedUser) {
-                secondaryId = matchedUser.id;
-              }
-            }
-
-            const diffList = this.getDiffList(l.meta?.changes, secondaryId, secondaryName);
-
+            const diffList = this.getDiffList(l.meta?.changes, ownerUserId || secondaryId, ownerName || secondaryName);
             const actDate = new Date(l.createdAt);
             return {
               id: l.id,
@@ -700,7 +698,8 @@ export class ActivityListComponent implements OnInit {
               secondaryId: secondaryId,
               secondaryName: secondaryName,
               assetSerialNumber: serial,
-              ownerName: isUser ? undefined : (owner || 'Stock'),
+              ownerName: isUser || isTemplateEvent ? undefined : (ownerName || undefined),
+              ownerUserId: isUser || isTemplateEvent ? undefined : ownerUserId,
               actorId: l.actorId,
               actorName: l.actorName,
               changes: l.meta?.changes,
@@ -711,85 +710,8 @@ export class ActivityListComponent implements OnInit {
             };
           });
 
-          // 2. Build unified list from Assignments (assign/return events)
-          const fromAssignments: UnifiedActivity[] = [];
-          for (const a of (assignments || [])) {
-            const asset = assetMap.get(a.assetId);
-            const serial = asset?.serialNumber || a.asset?.serialNumber || '';
-            const owner = asset?.assignedUser?.name || a.user?.name || 'Stock';
-            const assignDiffList = this.getDiffList(
-              { 'Assignee': { from: 'Stock', to: a.user?.name || 'Assigned' } },
-              a.userId,
-              a.user?.name
-            );
+          this.activities = fromLogs.sort((a, b) => b.date.getTime() - a.date.getTime());
 
-            const assignDate = new Date(a.assignedAt);
-            fromAssignments.push({
-              id: `assign-${a.id}`,
-              action: 'asset_assigned',
-              actionBadgeClass: this.actionBadgeClass('asset_assigned'),
-              actionColor: this.actionColor('asset_assigned'),
-              actionIcon: this.actionIcon('asset_assigned'),
-              actionLabel: this.actionLabel('asset_assigned'),
-              relativeTime: this.formatRelativeTime(assignDate),
-              message: `"${a.asset?.name || asset?.name || 'Asset'}" was assigned to ${a.user?.name || 'a user'}`,
-              entityId: a.assetId || a.asset?.id || asset?.id,
-              entityName: a.asset?.name || asset?.name || 'Unknown Asset',
-              secondaryId: a.userId,
-              secondaryName: a.user?.name,
-              assetSerialNumber: serial,
-              ownerName: a.user?.name || owner,
-              date: assignDate,
-              isAssignment: true,
-              isUserEvent: false,
-              changes: {
-                'Assignee': { from: 'Stock', to: a.user?.name || 'Assigned' }
-              },
-              diffList: assignDiffList
-            });
-
-            if (a.returnedAt) {
-              const retDiffList = this.getDiffList(
-                { 'Assignee': { from: a.user?.name || 'Assigned', to: 'Stock' } },
-                a.userId,
-                a.user?.name
-              );
-
-              const retDate = new Date(a.returnedAt);
-              fromAssignments.push({
-                id: `return-${a.id}`,
-                action: 'asset_returned',
-                actionBadgeClass: this.actionBadgeClass('asset_returned'),
-                actionColor: this.actionColor('asset_returned'),
-                actionIcon: this.actionIcon('asset_returned'),
-                actionLabel: this.actionLabel('asset_returned'),
-                relativeTime: this.formatRelativeTime(retDate),
-                message: `"${a.asset?.name || asset?.name || 'Asset'}" was returned by ${a.user?.name || 'a user'}`,
-                entityId: a.assetId || a.asset?.id || asset?.id,
-                entityName: a.asset?.name || asset?.name || 'Unknown Asset',
-                secondaryId: a.userId,
-                secondaryName: a.user?.name,
-                assetSerialNumber: serial,
-                ownerName: 'Stock',
-                date: retDate,
-                isAssignment: true,
-                isUserEvent: false,
-                changes: {
-                  'Assignee': { from: a.user?.name || 'Assigned', to: 'Stock' }
-                },
-                diffList: retDiffList
-              });
-            }
-          }
-
-          const nonAssignmentLogs = fromLogs.filter(
-            l => l.action !== 'asset_assigned' && l.action !== 'asset_returned'
-          );
-
-          this.activities = [...nonAssignmentLogs, ...fromAssignments]
-            .sort((a, b) => b.date.getTime() - a.date.getTime());
-
-          // Update stats accurately from the full unified activities list
           const totalAssignments = this.activities.filter(a => a.action === 'asset_assigned' || a.action === 'asset_returned').length;
           const totalAssets = this.activities.filter(a => a.action.startsWith('asset_') && a.action !== 'asset_assigned' && a.action !== 'asset_returned').length;
           const totalUsers = this.activities.filter(a => a.action.startsWith('user_')).length;
@@ -837,7 +759,7 @@ export class ActivityListComponent implements OnInit {
           'Entity Name': a.entityName || '-',
           'Serial Number': a.assetSerialNumber || '-',
           'Current Owner / Target': a.isUserEvent ? '-' : (a.ownerName || a.secondaryName || '-'),
-          'Performed By': a.actorName || 'System Admin',
+          'Performed By': a.actorName || 'System',
           'Description': a.message,
           'Changes / Diffs': diffStr || '-',
         };
@@ -908,9 +830,18 @@ export class ActivityListComponent implements OnInit {
       asset_returned: 'Asset Returned',
       asset_bulk_updated: 'Bulk Updated',
       asset_imported: 'Assets Imported',
+      asset_attachment_added: 'Attachment Added',
+      asset_attachment_deleted: 'Attachment Deleted',
       user_created: 'User Added',
       user_updated: 'User Updated',
+      user_imported: 'Users Imported',
       user_deleted: 'User Deleted',
+      document_generated: 'Document Generated',
+      document_regenerated: 'Document Regenerated',
+      document_signed_uploaded: 'Signed Copy Uploaded',
+      document_signed_deleted: 'Signed Copy Deleted',
+      document_deleted: 'Document Deleted',
+      document_template_updated: 'Template Updated',
     };
     return labels[action] || action.replace(/_/g, ' ').toUpperCase();
   }
@@ -924,46 +855,55 @@ export class ActivityListComponent implements OnInit {
       asset_returned: 'arrow-down-left',
       asset_bulk_updated: 'layers',
       asset_imported: 'upload-cloud',
+      asset_attachment_added: 'paperclip',
+      asset_attachment_deleted: 'paperclip',
       user_created: 'user-plus',
       user_updated: 'user-check',
+      user_imported: 'upload-cloud',
       user_deleted: 'user-minus',
+      document_generated: 'file-plus',
+      document_regenerated: 'refresh-cw',
+      document_signed_uploaded: 'upload',
+      document_signed_deleted: 'trash-2',
+      document_deleted: 'trash-2',
+      document_template_updated: 'settings',
     };
     return icons[action] || 'clock';
   }
 
   actionColor(action: string): string {
-    if (action === 'asset_created' || action === 'user_created' || action === 'asset_imported') {
+    if (['asset_created', 'user_created', 'user_imported', 'asset_imported', 'document_signed_uploaded'].includes(action)) {
       return 'bg-emerald-50 text-emerald-700 border-emerald-200';
     }
-    if (action === 'asset_deleted' || action === 'user_deleted') {
+    if (['asset_deleted', 'user_deleted', 'document_deleted', 'document_signed_deleted', 'asset_attachment_deleted'].includes(action)) {
       return 'bg-rose-50 text-rose-700 border-rose-200';
     }
-    if (action === 'asset_assigned') {
+    if (['asset_assigned', 'document_generated', 'asset_attachment_added'].includes(action)) {
       return 'bg-indigo-50 text-indigo-700 border-indigo-200';
     }
     if (action === 'asset_returned') {
       return 'bg-teal-50 text-teal-700 border-teal-200';
     }
-    if (action === 'asset_updated' || action === 'asset_bulk_updated' || action === 'user_updated') {
+    if (['asset_updated', 'asset_bulk_updated', 'user_updated', 'document_regenerated', 'document_template_updated'].includes(action)) {
       return 'bg-amber-50 text-amber-700 border-amber-200';
     }
     return 'bg-slate-50 text-slate-700 border-slate-200';
   }
 
   actionBadgeClass(action: string): string {
-    if (action === 'asset_created' || action === 'user_created' || action === 'asset_imported') {
+    if (['asset_created', 'user_created', 'user_imported', 'asset_imported', 'document_signed_uploaded'].includes(action)) {
       return 'bg-emerald-100/70 text-emerald-800 border border-emerald-200/60';
     }
-    if (action === 'asset_deleted' || action === 'user_deleted') {
+    if (['asset_deleted', 'user_deleted', 'document_deleted', 'document_signed_deleted', 'asset_attachment_deleted'].includes(action)) {
       return 'bg-rose-100/70 text-rose-800 border border-rose-200/60';
     }
-    if (action === 'asset_assigned') {
+    if (['asset_assigned', 'document_generated', 'asset_attachment_added'].includes(action)) {
       return 'bg-indigo-100/70 text-indigo-800 border border-indigo-200/60';
     }
     if (action === 'asset_returned') {
       return 'bg-teal-100/70 text-teal-800 border border-teal-200/60';
     }
-    if (action === 'asset_updated' || action === 'asset_bulk_updated' || action === 'user_updated') {
+    if (['asset_updated', 'asset_bulk_updated', 'user_updated', 'document_regenerated', 'document_template_updated'].includes(action)) {
       return 'bg-amber-100/70 text-amber-800 border border-amber-200/60';
     }
     return 'bg-slate-100 text-slate-800 border border-slate-200';

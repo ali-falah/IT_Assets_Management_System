@@ -6,7 +6,6 @@ import { LucideAngularModule } from 'lucide-angular';
 import { BaseChartDirective, provideCharts, withDefaultRegisterables } from 'ng2-charts';
 import { forkJoin } from 'rxjs';
 import { ActivityLogService } from '../../core/services/activity-log.service';
-import { AssignmentService } from '../../core/services/assignment.service';
 import { DashboardService, DashboardStats, StatusCount } from '../../core/services/dashboard.service';
 import { User, UserService } from '../../core/services/user.service';
 import { PermissionsService } from '../../core/services/permissions.service';
@@ -77,6 +76,7 @@ export interface DashboardActivity {
   secondaryName?: string;
   assetSerialNumber?: string;
   ownerName?: string;
+  ownerUserId?: string;
   actorName?: string;
   isUserEvent?: boolean;
   changes?: any;
@@ -101,7 +101,6 @@ export class DashboardComponent implements OnInit {
   private pageHeaderService = inject(PageHeaderService);
   private dashboardService = inject(DashboardService);
   private activityLogService = inject(ActivityLogService);
-  private assignmentService = inject(AssignmentService);
   private userService = inject(UserService);
   private cdr = inject(ChangeDetectorRef);
   private ngZone = inject(NgZone);
@@ -326,40 +325,51 @@ export class DashboardComponent implements OnInit {
     this.pageHeaderService.setHeader({ title: 'Dashboard', subtitle: 'Overview & key metrics' });
     forkJoin({
       stats: this.dashboardService.getStats(),
-      logs: this.activityLogService.getAll(50),
-      assignments: this.assignmentService.getAssignments(),
+      logs: this.activityLogService.getAllPages(1000),
       users: this.userService.getUsers(),
     }).subscribe({
-      next: ({ stats, logs, assignments, users }) => {
+      next: ({ stats, logs, users }) => {
         this.stats = stats;
         this.users = users;
         this.totalUsers = users.length;
         this.buildCharts(stats);
+        const findUser = (id?: string, name?: string) => {
+          if (id) {
+            const byId = (users || []).find(u => u.id === id);
+            if (byId) return byId;
+          }
+          const clean = (name || '').trim().toLowerCase();
+          return clean ? (users || []).find(u => u.name?.toLowerCase().trim() === clean) : undefined;
+        };
 
-        // Build unified recent-activity feed using data already in logs & assignments
-        const fromLogs = logs
-          .filter(l => l.action !== 'asset_assigned' && l.action !== 'asset_returned' && !l.action.startsWith('maintenance_'))
+        const fromLogs: DashboardActivity[] = logs
+          .filter(l => !l.action.startsWith('maintenance_'))
           .map(l => {
             const isUser = l.action.startsWith('user_');
+            const isTemplateEvent = l.action === 'document_template_updated';
             const serial = l.meta?.['serialNumber'] || '';
-            let owner  = l.meta?.['assignedUser'] || 'Stock';
             let secondaryId = l.secondaryId;
             let secondaryName = l.secondaryName;
+            let owner = typeof l.meta?.['assignedUser'] === 'string' ? l.meta.assignedUser.trim() : '';
+            let ownerUserId: string | undefined;
 
             if (l.meta?.changes?.['assignedUser']?.to) {
-              const toVal = l.meta.changes['assignedUser'].to;
-              if (toVal && toVal !== 'Stock') {
-                owner = toVal;
-                if (!secondaryName) secondaryName = toVal;
+              owner = l.meta.changes['assignedUser'].to;
+            }
+            if (l.action === 'asset_assigned') {
+              const target = findUser(secondaryId, secondaryName);
+              owner = target?.name || l.meta?.assignedUser || secondaryName || owner || 'Assigned';
+              ownerUserId = target?.id || secondaryId;
+            } else if (l.action === 'asset_returned') {
+              owner = 'Stock';
+              ownerUserId = undefined;
+            } else if (!isUser && !isTemplateEvent) {
+              if (owner && owner !== 'Stock') {
+                ownerUserId = findUser(undefined, owner)?.id;
               }
             }
 
-            if (secondaryName && !secondaryId) {
-              const matched = (users || []).find(u => u.name?.toLowerCase().trim() === secondaryName?.toLowerCase().trim());
-              if (matched) secondaryId = matched.id;
-            }
-
-            const diffList = this.getDiffList(l.meta?.changes, secondaryId, secondaryName);
+            const diffList = this.getDiffList(l.meta?.changes, ownerUserId || secondaryId, owner || secondaryName);
             const rawVersion = l.meta?.['version'];
             const documentVersion = rawVersion == null ? undefined : Number(rawVersion) || undefined;
 
@@ -372,7 +382,8 @@ export class DashboardComponent implements OnInit {
               secondaryId: secondaryId,
               secondaryName: secondaryName,
               assetSerialNumber: serial,
-              ownerName: isUser ? undefined : owner,
+              ownerName: isUser || isTemplateEvent ? undefined : (owner || undefined),
+              ownerUserId: isUser || isTemplateEvent ? undefined : ownerUserId,
               actorName: l.actorName,
               isUserEvent: isUser,
               changes: l.meta?.changes,
@@ -382,64 +393,7 @@ export class DashboardComponent implements OnInit {
             };
           });
 
-        const fromAssignments: DashboardActivity[] = [];
-        for (const a of assignments) {
-          const serial = a.asset?.serialNumber || '';
-          const assignDiffList = this.getDiffList(
-            { 'Assignee': { from: 'Stock', to: a.user?.name || 'Assigned' } },
-            a.userId,
-            a.user?.name
-          );
-
-          fromAssignments.push({
-            id: `assign-${a.id}`,
-            action: 'asset_assigned',
-            message: `"${a.asset?.name || 'Asset'}" assigned to ${a.user?.name || 'user'}`,
-            entityId: a.assetId,
-            entityName: a.asset?.name || '',
-            secondaryId: a.userId || '',
-            secondaryName: a.user?.name || '',
-            assetSerialNumber: serial,
-            ownerName: a.user?.name || 'Stock',
-            actorName: undefined,
-            isUserEvent: false,
-            changes: {
-              'Assignee': { from: 'Stock', to: a.user?.name || 'Assigned' }
-            },
-            diffList: assignDiffList,
-            date: new Date(a.assignedAt)
-          });
-
-          if (a.returnedAt) {
-            const retDiffList = this.getDiffList(
-              { 'Assignee': { from: a.user?.name || 'Assigned', to: 'Stock' } },
-              a.userId,
-              a.user?.name
-            );
-
-            fromAssignments.push({
-              id: `return-${a.id}`,
-              action: 'asset_returned',
-              message: `"${a.asset?.name || 'Asset'}" returned by ${a.user?.name || 'user'}`,
-              entityId: a.assetId,
-              entityName: a.asset?.name || '',
-              secondaryId: a.userId || '',
-              secondaryName: a.user?.name || '',
-              assetSerialNumber: serial,
-              ownerName: 'Stock',
-              actorName: undefined,
-              isUserEvent: false,
-              changes: {
-                'Assignee': { from: a.user?.name || 'Assigned', to: 'Stock' }
-              },
-              diffList: retDiffList,
-              date: new Date(a.returnedAt)
-            });
-          }
-        }
-
-        this.recentActivity = [...fromLogs, ...fromAssignments]
-          .sort((a, b) => b.date.getTime() - a.date.getTime());
+        this.recentActivity = fromLogs.sort((a, b) => b.date.getTime() - a.date.getTime());
 
         this.loading = false;
         this.cdr.markForCheck();
@@ -471,14 +425,18 @@ export class DashboardComponent implements OnInit {
       asset_returned: 'Asset Returned',
       asset_bulk_updated: 'Bulk Updated',
       asset_imported: 'Assets Imported',
+      asset_attachment_added: 'Attachment Added',
+      asset_attachment_deleted: 'Attachment Deleted',
       user_created: 'User Added',
       user_updated: 'User Updated',
+      user_imported: 'Users Imported',
       user_deleted: 'User Deleted',
       document_generated: 'Document Generated',
       document_regenerated: 'Document Regenerated',
       document_signed_uploaded: 'Signed Copy Uploaded',
       document_signed_deleted: 'Signed Copy Deleted',
       document_deleted: 'Document Deleted',
+      document_template_updated: 'Template Updated',
     };
     return labels[action] || action.replace(/_/g, ' ').toUpperCase();
   }
@@ -492,51 +450,55 @@ export class DashboardComponent implements OnInit {
       asset_returned: 'arrow-down-left',
       asset_bulk_updated: 'layers',
       asset_imported: 'upload-cloud',
+      asset_attachment_added: 'paperclip',
+      asset_attachment_deleted: 'paperclip',
       user_created: 'user-plus',
       user_updated: 'user-check',
+      user_imported: 'upload-cloud',
       user_deleted: 'user-minus',
       document_generated: 'file-plus',
       document_regenerated: 'refresh-cw',
       document_signed_uploaded: 'upload',
       document_signed_deleted: 'trash-2',
       document_deleted: 'trash-2',
+      document_template_updated: 'settings',
     };
     return icons[action] || 'clock';
   }
 
   actionColor(action: string): string {
-    if (action === 'asset_created' || action === 'user_created' || action === 'asset_imported' || action === 'document_signed_uploaded') {
+    if (['asset_created', 'user_created', 'user_imported', 'asset_imported', 'document_signed_uploaded'].includes(action)) {
       return 'bg-emerald-50 text-emerald-700 border-emerald-200';
     }
-    if (action === 'asset_deleted' || action === 'user_deleted' || action === 'document_deleted' || action === 'document_signed_deleted') {
+    if (['asset_deleted', 'user_deleted', 'document_deleted', 'document_signed_deleted', 'asset_attachment_deleted'].includes(action)) {
       return 'bg-rose-50 text-rose-700 border-rose-200';
     }
-    if (action === 'asset_assigned' || action === 'document_generated') {
+    if (['asset_assigned', 'document_generated', 'asset_attachment_added'].includes(action)) {
       return 'bg-indigo-50 text-indigo-700 border-indigo-200';
     }
     if (action === 'asset_returned') {
       return 'bg-teal-50 text-teal-700 border-teal-200';
     }
-    if (action === 'asset_updated' || action === 'asset_bulk_updated' || action === 'user_updated' || action === 'document_regenerated') {
+    if (['asset_updated', 'asset_bulk_updated', 'user_updated', 'document_regenerated', 'document_template_updated'].includes(action)) {
       return 'bg-amber-50 text-amber-700 border-amber-200';
     }
     return 'bg-slate-50 text-slate-700 border-slate-200';
   }
 
   actionBadgeClass(action: string): string {
-    if (action === 'asset_created' || action === 'user_created' || action === 'asset_imported' || action === 'document_signed_uploaded') {
+    if (['asset_created', 'user_created', 'user_imported', 'asset_imported', 'document_signed_uploaded'].includes(action)) {
       return 'bg-emerald-100/70 text-emerald-800 border border-emerald-200/60';
     }
-    if (action === 'asset_deleted' || action === 'user_deleted' || action === 'document_deleted' || action === 'document_signed_deleted') {
+    if (['asset_deleted', 'user_deleted', 'document_deleted', 'document_signed_deleted', 'asset_attachment_deleted'].includes(action)) {
       return 'bg-rose-100/70 text-rose-800 border border-rose-200/60';
     }
-    if (action === 'asset_assigned' || action === 'document_generated') {
+    if (['asset_assigned', 'document_generated', 'asset_attachment_added'].includes(action)) {
       return 'bg-indigo-100/70 text-indigo-800 border border-indigo-200/60';
     }
     if (action === 'asset_returned') {
       return 'bg-teal-100/70 text-teal-800 border border-teal-200/60';
     }
-    if (action === 'asset_updated' || action === 'asset_bulk_updated' || action === 'user_updated' || action === 'document_regenerated') {
+    if (['asset_updated', 'asset_bulk_updated', 'user_updated', 'document_regenerated', 'document_template_updated'].includes(action)) {
       return 'bg-amber-100/70 text-amber-800 border border-amber-200/60';
     }
     return 'bg-slate-100 text-slate-800 border border-slate-200';

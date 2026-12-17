@@ -216,9 +216,9 @@
                   <span *ngIf="activity.ownerName === 'Stock'" class="text-emerald-700 font-bold">In Stock</span>
                   <button type="button" *ngIf="activity.ownerName !== 'Stock'" 
                     data-user-hover="true"
-                    (mouseenter)="onUserHover(activity.secondaryId || activity.ownerName, $event)" 
+                    (mouseenter)="onUserHover(activity.ownerUserId || activity.ownerName, $event)" 
                     (mouseleave)="onUserHoverLeave()"
-                    (click)="openUserDialog(activity.secondaryId || activity.ownerName, $event)"
+                    (click)="openUserDialog(activity.ownerUserId || activity.ownerName, $event)"
                     class="text-indigo-600 font-bold hover:text-indigo-800 hover:underline cursor-pointer focus:outline-none">
                     {{ activity.ownerName }}
                   </button>

@@ -118,8 +118,14 @@ export class UsersService {
 
   async update(id: string, updateUserDto: UpdateUserDto): Promise<User> {
     const user = await this.findById(id);
-    const changes: string[] = [];
+    const changes: Record<string, { from: string; to: string }> = {};
     const oldName = user.name;
+    const oldEmail = user.email || '';
+    const oldRoleId = user.roleId;
+    const oldRoleName = user.role?.name || user.roleId || '';
+    const oldIsActive = user.isActive;
+    const oldEmployeeId = user.employeeId || '';
+    const oldDepartment = user.department || '';
 
     let email = user.email;
     if (updateUserDto.email !== undefined) {
@@ -127,17 +133,20 @@ export class UsersService {
       if (email && email !== user.email && await this.findByEmail(email)) {
         throw new ConflictException('Email already in use');
       }
-      if (email !== user.email) changes.push('email');
+      if ((email || '') !== oldEmail) {
+        changes['email'] = { from: oldEmail || 'None', to: email || 'None' };
+      }
     }
 
     let roleId = user.roleId;
     if (updateUserDto.role !== undefined || updateUserDto.roleId !== undefined) {
       roleId = await this.resolveRoleId(updateUserDto);
-      if (roleId !== user.roleId) changes.push('role');
     }
 
     const isActive = updateUserDto.isActive ?? user.isActive;
-    if (isActive !== user.isActive) changes.push('isActive');
+    if (isActive !== oldIsActive) {
+      changes['isActive'] = { from: String(oldIsActive), to: String(isActive) };
+    }
 
     if (user.role?.name === 'admin' && (isActive === false || roleId !== user.roleId)) {
       await this.assertNotLastAdmin(user.id);
@@ -146,37 +155,52 @@ export class UsersService {
     if (updateUserDto.password) {
       const salt = await bcrypt.genSalt(10);
       user.passwordHash = await bcrypt.hash(updateUserDto.password, salt);
-      changes.push('password');
+      changes['password'] = { from: 'Previous', to: 'Updated' };
     }
 
     user.name = updateUserDto.name?.trim() || user.name;
-    if (updateUserDto.name !== undefined && updateUserDto.name.trim() !== oldName) changes.push('name');
+    if (updateUserDto.name !== undefined && updateUserDto.name.trim() !== oldName) {
+      changes['name'] = { from: oldName || 'None', to: user.name || 'None' };
+    }
     user.email = email;
     user.roleId = roleId;
+    if (roleId !== oldRoleId) {
+      const newRole = await this.rolesRepository.findOne({ where: { id: roleId } });
+      changes['role'] = { from: oldRoleName || 'None', to: newRole?.name || roleId };
+    }
     user.isActive = isActive;
     if (updateUserDto.employeeId !== undefined) {
-      user.employeeId = updateUserDto.employeeId?.trim() || null;
-      changes.push('employeeId');
+      const employeeId = updateUserDto.employeeId?.trim() || '';
+      user.employeeId = employeeId || null;
+      if (employeeId !== oldEmployeeId) {
+        changes['employeeId'] = { from: oldEmployeeId || 'None', to: employeeId || 'None' };
+      }
     }
     if (updateUserDto.department !== undefined) {
-      user.department = updateUserDto.department?.trim() || null;
-      changes.push('department');
+      const department = updateUserDto.department?.trim() || '';
+      user.department = department || null;
+      if (department !== oldDepartment) {
+        changes['department'] = { from: oldDepartment || 'None', to: department || 'None' };
+      }
     }
     const saved = await this.usersRepository.save(user);
+    const changedFields = Object.keys(changes);
 
-    if (!saved.isActive || changes.includes('role') || changes.includes('password')) {
-      await this.redisService.set(`bl_user_${saved.id}`, 'true', 30 * 24 * 60 * 60);
-    } else if (changes.includes('isActive')) {
-      await this.redisService.del(`bl_user_${saved.id}`);
+    if (changedFields.length > 0) {
+      if (!saved.isActive || changedFields.includes('role') || changedFields.includes('password')) {
+        await this.redisService.set(`bl_user_${saved.id}`, 'true', 30 * 24 * 60 * 60);
+      } else if (changedFields.includes('isActive')) {
+        await this.redisService.del(`bl_user_${saved.id}`);
+      }
+
+      await this.activityLogs.log({
+        action: 'user_updated',
+        message: `User "${saved.name}" was updated`,
+        entityId: saved.id,
+        entityName: saved.name,
+        meta: { fields: changedFields, changes },
+      });
     }
-
-    await this.activityLogs.log({
-      action: 'user_updated',
-      message: `User "${saved.name}" was updated`,
-      entityId: saved.id,
-      entityName: saved.name,
-      meta: { fields: changes.length ? changes : undefined },
-    });
 
     return this.withoutPassword(saved);
   }
@@ -205,7 +229,10 @@ export class UsersService {
       message: `User "${user.name}" changed their password`,
       entityId: user.id,
       entityName: user.name,
-      meta: { fields: ['password'] },
+      meta: {
+        fields: ['password'],
+        changes: { password: { from: 'Previous', to: 'Updated' } },
+      },
     });
   }
 

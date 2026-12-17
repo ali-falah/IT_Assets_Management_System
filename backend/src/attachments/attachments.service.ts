@@ -18,7 +18,7 @@ export class AttachmentsService {
   ) {}
 
   async upload(assetId: string, file: Express.Multer.File, uploadedById: string): Promise<AssetAttachment> {
-    const asset = await this.assetsRepository.findOne({ where: { id: assetId }, select: { id: true, name: true } });
+    const asset = await this.assetsRepository.findOne({ where: { id: assetId }, relations: ['assignedUser'] });
     if (!asset) throw new NotFoundException(`Asset with ID ${assetId} not found`);
     if (!file) throw new BadRequestException('A file is required');
 
@@ -39,8 +39,12 @@ export class AttachmentsService {
         message: `Attachment "${file.originalname}" was added to asset "${asset.name}"`,
         entityId: assetId,
         entityName: asset.name,
-        secondaryId: attachment.id,
-        secondaryName: file.originalname,
+        meta: {
+          attachmentId: attachment.id,
+          fileName: file.originalname,
+          serialNumber: asset.serialNumber,
+          assignedUser: asset.assignedUser?.name || 'Stock',
+        },
       });
       return attachment;
     } catch (error) {
@@ -68,7 +72,7 @@ export class AttachmentsService {
 
   async remove(assetId: string, attachmentId: string): Promise<void> {
     const attachment = await this.findOne(assetId, attachmentId);
-    const asset = await this.assetsRepository.findOne({ where: { id: assetId }, select: { id: true, name: true } });
+    const asset = await this.assetsRepository.findOne({ where: { id: assetId }, relations: ['assignedUser'] });
     await this.attachmentsRepository.remove(attachment);
     await this.filesService.removeObject(attachment.objectKey);
     await this.activityLogs.log({
@@ -76,8 +80,12 @@ export class AttachmentsService {
       message: `Attachment "${attachment.fileName}" was removed from asset "${asset?.name || assetId}"`,
       entityId: assetId,
       entityName: asset?.name,
-      secondaryId: attachment.id,
-      secondaryName: attachment.fileName,
+      meta: {
+        attachmentId: attachment.id,
+        fileName: attachment.fileName,
+        serialNumber: asset?.serialNumber,
+        assignedUser: asset?.assignedUser?.name || 'Stock',
+      },
     });
   }
 

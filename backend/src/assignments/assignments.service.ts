@@ -1,7 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
-import { ActivityLogsService } from '../activity-logs/activity-logs.service';
 import { AssetsService } from '../assets/assets.service';
 import { StatusesService } from '../statuses/statuses.service';
 import { CreateAssignmentDto } from './dto/create-assignment.dto';
@@ -15,7 +14,6 @@ export class AssignmentsService {
     private assignmentsRepository: Repository<Assignment>,
     private assetsService: AssetsService,
     private statusesService: StatusesService,
-    private activityLogs: ActivityLogsService,
   ) {}
 
   async create(createAssignmentDto: CreateAssignmentDto): Promise<Assignment> {
@@ -46,18 +44,7 @@ export class AssignmentsService {
 
     assignment.assignedAt = createAssignmentDto.assignedAt ? new Date(createAssignmentDto.assignedAt) : new Date();
     if (createAssignmentDto.notes !== undefined) assignment.notes = createAssignmentDto.notes;
-    const saved = await this.assignmentsRepository.save(assignment);
-
-    await this.activityLogs.log({
-      action: 'asset_assigned',
-      message: `Asset "${saved.asset?.name || createAssignmentDto.assetId}" assigned to ${saved.user?.name || createAssignmentDto.userId}`,
-      entityId: saved.assetId,
-      entityName: saved.asset?.name,
-      secondaryId: saved.userId,
-      secondaryName: saved.user?.name,
-      meta: { assignmentId: saved.id },
-    });
-    return saved;
+    return this.assignmentsRepository.save(assignment);
   }
 
   async findAll(assetId?: string, limit = 1000): Promise<Assignment[]> {
@@ -88,7 +75,6 @@ export class AssignmentsService {
 
   async update(id: string, updateAssignmentDto: UpdateAssignmentDto): Promise<Assignment> {
     const assignment = await this.findOne(id);
-    const wasReturned = !!assignment.returnedAt;
     Object.assign(assignment, updateAssignmentDto);
 
     if (updateAssignmentDto.returnedAt) {
@@ -102,19 +88,7 @@ export class AssignmentsService {
       });
     }
 
-    const updated = await this.assignmentsRepository.save(assignment);
-    if (updateAssignmentDto.returnedAt && !wasReturned) {
-      await this.activityLogs.log({
-        action: 'asset_returned',
-        message: `Asset "${updated.asset?.name || updated.assetId}" returned by ${updated.user?.name || updated.userId}`,
-        entityId: updated.assetId,
-        entityName: updated.asset?.name,
-        secondaryId: updated.userId,
-        secondaryName: updated.user?.name,
-        meta: { assignmentId: updated.id },
-      });
-    }
-    return updated;
+    return this.assignmentsRepository.save(assignment);
   }
 
   async remove(id: string): Promise<void> {

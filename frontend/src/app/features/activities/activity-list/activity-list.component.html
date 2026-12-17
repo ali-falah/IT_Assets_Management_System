@@ -430,9 +430,9 @@
                       <span *ngIf="activity.ownerName === 'Stock'" class="font-bold text-emerald-700">Stock</span>
                       <button type="button" *ngIf="activity.ownerName !== 'Stock'" 
                         data-user-hover="true"
-                        (mouseenter)="onUserHover(activity.secondaryId || activity.ownerName, $event)" 
+                        (mouseenter)="onUserHover(activity.ownerUserId || activity.ownerName, $event)" 
                         (mouseleave)="onUserHoverLeave()"
-                        (click)="openUserDialog(activity.secondaryId || activity.ownerName, $event)"
+                        (click)="openUserDialog(activity.ownerUserId || activity.ownerName, $event)"
                         class="font-bold text-indigo-600 hover:text-indigo-800 hover:underline cursor-pointer focus:outline-none">
                         {{ activity.ownerName }}
                       </button>
@@ -652,9 +652,9 @@
               </span>
               <button type="button" *ngIf="!activity.isUserEvent && activity.ownerName && activity.ownerName !== 'Stock'"
                 data-user-hover="true"
-                (mouseenter)="onUserHover(activity.secondaryId || activity.ownerName, $event)" 
+                (mouseenter)="onUserHover(activity.ownerUserId || activity.ownerName, $event)" 
                 (mouseleave)="onUserHoverLeave()"
-                (click)="openUserDialog(activity.secondaryId || activity.ownerName, $event)"
+                (click)="openUserDialog(activity.ownerUserId || activity.ownerName, $event)"
                 class="text-indigo-600 font-semibold hover:text-indigo-800 hover:underline cursor-pointer focus:outline-none">
                 {{ activity.ownerName }}
               </button>
@@ -663,7 +663,7 @@
 
             <!-- Performed By -->
             <td class="py-2 px-3 whitespace-nowrap text-[11px] hidden xl:table-cell">
-              <span class="text-slate-700 font-medium">{{ activity.actorName || 'System Admin' }}</span>
+              <span class="text-slate-700 font-medium">{{ activity.actorName || 'System' }}</span>
             </td>
 
             <!-- Changes & Details -->

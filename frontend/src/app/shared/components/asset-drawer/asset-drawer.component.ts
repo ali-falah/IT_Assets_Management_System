@@ -465,9 +465,10 @@ export class AssetDrawerComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   navigateToEdit(): void {
-    if (this.permissions.canManageAssets && this.asset?.id) {
+    const assetId = this.asset?.id;
+    if (this.permissions.canManageAssets && assetId) {
       this.close.emit();
-      this.router.navigate(['/assets', this.asset.id, 'edit']);
+      this.router.navigate(['/assets', assetId, 'edit']);
     }
   }
 

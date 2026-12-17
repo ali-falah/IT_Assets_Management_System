@@ -403,9 +403,15 @@ export class DocumentsService {
       message: `Signed copy uploaded for ${document.pdfFileName}`,
       entityId: document.assetId || document.id,
       entityName: document.asset?.name || document.pdfFileName,
-      secondaryId: document.id,
-      secondaryName: file.originalname,
-      meta: { documentId: document.id, version: document.version },
+      secondaryId: document.employeeId || undefined,
+      secondaryName: document.employee?.name || undefined,
+      meta: {
+        documentId: document.id,
+        version: document.version,
+        signedFileName: file.originalname,
+        serialNumber: document.asset?.serialNumber,
+        assignedUser: document.asset?.assignedUser?.name || 'Stock',
+      },
     });
     return saved;
   }
@@ -431,9 +437,15 @@ export class DocumentsService {
       message: `Signed copy${signedFileName ? ` "${signedFileName}"` : ''} deleted for ${document.pdfFileName}`,
       entityId: document.assetId || document.id,
       entityName: document.asset?.name || document.pdfFileName,
-      secondaryId: document.id,
-      secondaryName: document.employee?.name || document.pdfFileName,
-      meta: { documentId: document.id, version: document.version, signedFileName },
+      secondaryId: document.employeeId || undefined,
+      secondaryName: document.employee?.name || undefined,
+      meta: {
+        documentId: document.id,
+        version: document.version,
+        signedFileName,
+        serialNumber: document.asset?.serialNumber,
+        assignedUser: document.asset?.assignedUser?.name || 'Stock',
+      },
     });
     return this.getDocument(document.id);
   }
@@ -461,6 +473,8 @@ export class DocumentsService {
         version: document.version,
         pdfFileName: document.pdfFileName,
         signedFileName: document.signedFileName,
+        serialNumber: document.asset?.serialNumber,
+        assignedUser: document.asset?.assignedUser?.name || 'Stock',
       },
     });
     return { success: true };
@@ -523,7 +537,12 @@ export class DocumentsService {
         entityName: asset.name,
         secondaryId: employee.id,
         secondaryName: employee.name,
-        meta: { documentId: document.id, version },
+        meta: {
+          documentId: document.id,
+          version,
+          serialNumber: asset.serialNumber,
+          assignedUser: asset.assignedUser?.name || employee.name || 'Stock',
+        },
       });
       return this.getDocument(document.id);
     } catch (error) {
@@ -667,7 +686,7 @@ export class DocumentsService {
   private async getDocument(id: string): Promise<GeneratedDocument> {
     const document = await this.documentsRepository.findOne({
       where: { id },
-      relations: ['asset', 'employee', 'generatedBy', 'signedBy', 'template'],
+      relations: ['asset', 'asset.assignedUser', 'employee', 'generatedBy', 'signedBy', 'template'],
     });
     if (!document)
       throw new NotFoundException(`Document with ID ${id} not found`);

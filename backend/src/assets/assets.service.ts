@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
-import { ActivityLogsService } from '../activity-logs/activity-logs.service';
+import { ActivityLogsService, LogActivityDto } from '../activity-logs/activity-logs.service';
 import { Assignment } from '../assignments/entities/assignment.entity';
 import { CategoriesService } from '../categories/categories.service';
 import { LocationsService } from '../locations/locations.service';
@@ -12,6 +12,7 @@ import { AssetImportDto } from './dto/asset-import.dto';
 import { CreateAssetDto } from './dto/create-asset.dto';
 import { UpdateAssetDto } from './dto/update-asset.dto';
 import { Asset } from './entities/asset.entity';
+import { User } from '../users/entities/user.entity';
 
 @Injectable()
 export class AssetsService {
@@ -127,19 +128,23 @@ export class AssetsService {
       statusId,
       lastTransactionDate: new Date(),
     });
-    const saved = await this.assetsRepository.manager.transaction(async (manager) => {
+    const { saved, assignmentId, assignedUserName } = await this.assetsRepository.manager.transaction(async (manager) => {
       const created = await manager.save(asset);
+      let assignmentId: string | undefined;
+      let assignedUserName: string | undefined;
       if (created.assignedUserId) {
-        await manager.save(Assignment, {
+        const assignedUser = await manager.findOne(User, { where: { id: created.assignedUserId } });
+        assignedUserName = assignedUser?.name;
+        const assignment = await manager.save(Assignment, {
           assetId: created.id,
           userId: created.assignedUserId,
           assignedAt: new Date(),
         });
+        assignmentId = assignment.id;
       }
-      return created;
+      return { saved: created, assignmentId, assignedUserName };
     });
 
-    // Log activity
     await this.activityLogs.log({
       action: 'asset_created',
       message: `Asset "${saved.name}" was added to inventory`,
@@ -150,17 +155,23 @@ export class AssetsService {
         categoryId: saved.categoryId,
         locationId: saved.locationId,
         statusId: saved.statusId,
+        assignedUser: assignedUserName || 'Stock',
       },
     });
 
-    // If initially assigned, history is created in the same transaction above.
     if (saved.assignedUserId) {
       await this.activityLogs.log({
         action: 'asset_assigned',
-        message: `Asset "${saved.name}" assigned to user ${saved.assignedUserId}`,
+        message: `Asset "${saved.name}" was assigned to ${assignedUserName || saved.assignedUserId}`,
         entityId: saved.id,
         entityName: saved.name,
         secondaryId: saved.assignedUserId,
+        secondaryName: assignedUserName,
+        meta: {
+          assignmentId,
+          serialNumber: saved.serialNumber,
+          assignedUser: assignedUserName || 'Stock',
+        },
       });
     }
 
@@ -290,6 +301,16 @@ export class AssetsService {
         }
       }
     }
+
+    const dto = updateAssetDto as any;
+    const hasAssigneeField = Object.prototype.hasOwnProperty.call(dto, 'assignedUserId') && dto.assignedUserId !== undefined;
+    const oldAssigneeId = asset.assignedUserId || null;
+    const newAssigneeId = hasAssigneeField ? (dto.assignedUserId || null) : oldAssigneeId;
+    const isLaptop = (asset.category?.name || '').toLowerCase().includes('laptop');
+    if (isLaptop && oldAssigneeId && newAssigneeId && oldAssigneeId !== newAssigneeId) {
+      throw new ConflictException('An assigned laptop must be returned to stock before it can be transferred');
+    }
+
     const oldName = asset.name || '';
     const oldSerial = asset.serialNumber || '';
     const oldStatus = asset.status?.name || 'Stock';
@@ -297,17 +318,19 @@ export class AssetsService {
     const oldCategory = asset.category?.name || 'None';
     const oldAssignee = asset.assignedUser?.name || 'Stock';
     const oldNotes = (asset.notes || '').trim();
-    const oldAssigneeId = asset.assignedUserId;
-    const newAssigneeId = updateAssetDto.assignedUserId;
-    const isLaptop = (asset.category?.name || '').toLowerCase().includes('laptop');
-    if (isLaptop && oldAssigneeId && newAssigneeId && oldAssigneeId !== newAssigneeId) {
-      throw new ConflictException('An assigned laptop must be returned to stock before it can be transferred');
-    }
+    const oldManufacturer = (asset.manufacturer || '').trim();
+    const oldModel = (asset.model || '').trim();
+    const oldDeviceName = (asset.deviceName || '').trim();
+    const oldChargerIncluded = !!asset.chargerIncluded;
+    const oldAccessories = (asset.accessories || '').trim();
+    const oldImageUrl = (asset.imageUrl || '').trim();
 
-    return await this.assetsRepository.manager.transaction(async (transactionalEntityManager) => {
+    const { fresh, changes, assignmentEvents } = await this.assetsRepository.manager.transaction(async (transactionalEntityManager) => {
 
-      // 1. History Tracking logic (same as before)
-      const isAssigneeChanging = updateAssetDto.hasOwnProperty('assignedUserId') && oldAssigneeId !== newAssigneeId;
+      // 1. History Tracking logic
+      const isAssigneeChanging = hasAssigneeField && oldAssigneeId !== newAssigneeId;
+      let returnedAssignmentId: string | undefined;
+      let createdAssignmentId: string | undefined;
 
       if (isAssigneeChanging) {
         if (oldAssigneeId) {
@@ -318,6 +341,7 @@ export class AssetsService {
           if (activeAssignment) {
             activeAssignment.returnedAt = new Date();
             await transactionalEntityManager.save(Assignment, activeAssignment);
+            returnedAssignmentId = activeAssignment.id;
           }
         }
 
@@ -325,12 +349,15 @@ export class AssetsService {
           const existingActive = await transactionalEntityManager.findOne(Assignment, {
             where: { assetId: id, userId: newAssigneeId, returnedAt: IsNull() }
           });
-          if (!existingActive) {
-            await transactionalEntityManager.save(Assignment, {
+          if (existingActive) {
+            createdAssignmentId = existingActive.id;
+          } else {
+            const createdAssignment = await transactionalEntityManager.save(Assignment, {
               assetId: id,
               userId: newAssigneeId,
               assignedAt: new Date()
             });
+            createdAssignmentId = createdAssignment.id;
           }
         }
       }
@@ -367,7 +394,6 @@ export class AssetsService {
 
       // Only include fields that are actually in the DTO and not undefined
       const fields = ['name', 'serialNumber', 'statusId', 'categoryId', 'locationId', 'assignedUserId', 'notes', 'imageUrl', 'manufacturer', 'model', 'deviceName', 'chargerIncluded', 'accessories'];
-      const dto = updateAssetDto as any;
       fields.forEach(field => {
         // Only set if not already set by our auto-logic above
         if (dto.hasOwnProperty(field) && dto[field] !== undefined && !updateData.hasOwnProperty(field)) {
@@ -399,8 +425,13 @@ export class AssetsService {
       const newCategory = fresh.category?.name || 'None';
       const newAssignee = fresh.assignedUser?.name || 'Stock';
       const newNotes = (fresh.notes || '').trim();
+      const newManufacturer = (fresh.manufacturer || '').trim();
+      const newModel = (fresh.model || '').trim();
+      const newDeviceName = (fresh.deviceName || '').trim();
+      const newChargerIncluded = !!fresh.chargerIncluded;
+      const newAccessories = (fresh.accessories || '').trim();
+      const newImageUrl = (fresh.imageUrl || '').trim();
 
-      // Log only actual meaningful changes where before !== after
       const changes: Record<string, { from: string; to: string }> = {};
       if (oldName !== newName) {
         changes['name'] = { from: oldName || 'None', to: newName || 'None' };
@@ -423,7 +454,70 @@ export class AssetsService {
       if (oldNotes !== newNotes) {
         changes['notes'] = { from: oldNotes || 'Empty', to: newNotes || 'Empty' };
       }
+      if (oldManufacturer !== newManufacturer) {
+        changes['manufacturer'] = { from: oldManufacturer || 'None', to: newManufacturer || 'None' };
+      }
+      if (oldModel !== newModel) {
+        changes['model'] = { from: oldModel || 'None', to: newModel || 'None' };
+      }
+      if (oldDeviceName !== newDeviceName) {
+        changes['deviceName'] = { from: oldDeviceName || 'None', to: newDeviceName || 'None' };
+      }
+      if (oldChargerIncluded !== newChargerIncluded) {
+        changes['chargerIncluded'] = { from: oldChargerIncluded ? 'Yes' : 'No', to: newChargerIncluded ? 'Yes' : 'No' };
+      }
+      if (oldAccessories !== newAccessories) {
+        changes['accessories'] = { from: oldAccessories || 'None', to: newAccessories || 'None' };
+      }
+      if (oldImageUrl !== newImageUrl) {
+        const imageLabel = (url: string) => url
+          ? (url.startsWith('data:') ? 'Inline image' : (url.split('/').pop() || 'Image'))
+          : 'None';
+        changes['imageUrl'] = { from: imageLabel(oldImageUrl), to: imageLabel(newImageUrl) };
+      }
 
+      const assignmentEvents: LogActivityDto[] = [];
+      if (isAssigneeChanging) {
+        delete changes['assignedUser'];
+        delete changes['status'];
+        const oldAssigneeName = asset.assignedUser?.name || oldAssigneeId || 'Stock';
+        if (oldAssigneeId) {
+          assignmentEvents.push({
+            action: 'asset_returned',
+            message: `Asset "${fresh.name}" was returned by ${oldAssigneeName}`,
+            entityId: id,
+            entityName: fresh.name,
+            secondaryId: oldAssigneeId,
+            secondaryName: asset.assignedUser?.name,
+            meta: {
+              assignmentId: returnedAssignmentId,
+              serialNumber: fresh.serialNumber,
+              assignedUser: 'Stock',
+            },
+          });
+        }
+        if (newAssigneeId) {
+          const newAssigneeName = fresh.assignedUser?.name || newAssigneeId;
+          assignmentEvents.push({
+            action: 'asset_assigned',
+            message: `Asset "${fresh.name}" was assigned to ${newAssigneeName}`,
+            entityId: id,
+            entityName: fresh.name,
+            secondaryId: newAssigneeId,
+            secondaryName: fresh.assignedUser?.name,
+            meta: {
+              assignmentId: createdAssignmentId,
+              serialNumber: fresh.serialNumber,
+              assignedUser: newAssigneeName,
+            },
+          });
+        }
+      }
+
+      return { fresh, changes, assignmentEvents };
+    });
+
+    if (Object.keys(changes).length > 0) {
       await this.activityLogs.log({
         action: 'asset_updated',
         message: `Asset "${fresh.name}" was updated`,
@@ -431,14 +525,17 @@ export class AssetsService {
         entityName: fresh.name,
         meta: {
           serialNumber: fresh.serialNumber,
-          changes: Object.keys(changes).length ? changes : undefined,
+          assignedUser: fresh.assignedUser?.name || 'Stock',
+          changes,
         },
       });
+    }
+    for (const event of assignmentEvents) {
+      await this.activityLogs.log(event);
+    }
 
-      await this.invalidateCache();
-
-      return fresh;
-    });
+    await this.invalidateCache();
+    return fresh;
   }
 
   async bulkUpdate(ids: string[], updateAssetDto: UpdateAssetDto) {
@@ -492,6 +589,10 @@ export class AssetsService {
       message: `Asset "${asset.name}" was removed from inventory`,
       entityId: id,
       entityName: asset.name,
+      meta: {
+        serialNumber: asset.serialNumber,
+        assignedUser: asset.assignedUser?.name || 'Stock',
+      },
     });
 
     await this.invalidateCache();

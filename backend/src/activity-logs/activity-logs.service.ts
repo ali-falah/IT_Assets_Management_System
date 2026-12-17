@@ -104,7 +104,8 @@ export class ActivityLogsService {
     const page = Math.max(query.page ? Number(query.page) : 1, 1);
     const skip = (page - 1) * limit;
 
-    const qb = this.repo.createQueryBuilder('log');
+    const qb = this.repo.createQueryBuilder('log')
+      .where("log.action NOT LIKE 'maintenance_%'");
 
     if (query.search) {
       const search = `%${query.search.trim().toLowerCase()}%`;
@@ -124,7 +125,7 @@ export class ActivityLogsService {
       } else if (query.category === 'users') {
         qb.andWhere("log.action LIKE 'user_%'");
       } else if (query.category === 'deletions') {
-        qb.andWhere("log.action IN ('asset_deleted', 'user_deleted')");
+        qb.andWhere("log.action IN ('asset_deleted', 'user_deleted', 'document_deleted', 'document_signed_deleted', 'asset_attachment_deleted')");
       }
     }
 
@@ -156,27 +157,26 @@ export class ActivityLogsService {
   }
 
   async getStats(): Promise<ActivityStats> {
-    const logsTotalCount = await this.repo.count();
-    
-    const assetEventsCount = await this.repo
-      .createQueryBuilder('log')
-      .where("log.action LIKE 'asset_%' AND log.action NOT IN ('asset_assigned', 'asset_returned')")
+    const base = () => this.repo.createQueryBuilder('log')
+      .where("log.action NOT LIKE 'maintenance_%'");
+
+    const logsTotalCount = await base().getCount();
+
+    const assetEventsCount = await base()
+      .andWhere("log.action LIKE 'asset_%' AND log.action NOT IN ('asset_assigned', 'asset_returned')")
       .getCount();
 
-    const loggedAssignmentEvents = await this.repo
-      .createQueryBuilder('log')
-      .where("log.action IN ('asset_assigned', 'asset_returned')")
+    const loggedAssignmentEvents = await base()
+      .andWhere("log.action IN ('asset_assigned', 'asset_returned')")
       .getCount();
 
-    const userEventsCount = await this.repo
-      .createQueryBuilder('log')
-      .where("log.action LIKE 'user_%'")
+    const userEventsCount = await base()
+      .andWhere("log.action LIKE 'user_%'")
       .getCount();
 
     const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const last24hCount = await this.repo
-      .createQueryBuilder('log')
-      .where('log.createdAt >= :yesterday', { yesterday })
+    const last24hCount = await base()
+      .andWhere('log.createdAt >= :yesterday', { yesterday })
       .getCount();
 
     return {
