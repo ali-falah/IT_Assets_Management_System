@@ -2,9 +2,12 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { Actions, createEffect, ofType } from '@ngrx/effects';
-import { of } from 'rxjs';
-import { catchError, map, mergeMap, tap } from 'rxjs/operators';
+import { from, of } from 'rxjs';
+import { catchError, concatMap, map, mergeMap, tap } from 'rxjs/operators';
 import { environment } from '../../../../environments/environment';
+import { AuthSessionService } from '../../services/auth-session.service';
+import { NotificationsService } from '../../services/notifications.service';
+import { isValidJwt } from '../../utils/auth-token.util';
 import * as AuthActions from './auth.actions';
 
 @Injectable()
@@ -12,6 +15,8 @@ export class AuthEffects {
   private actions$ = inject(Actions);
   private http = inject(HttpClient);
   private router = inject(Router);
+  private authSession = inject(AuthSessionService);
+  private notifications = inject(NotificationsService);
 
   login$ = createEffect(() =>
     this.actions$.pipe(
@@ -19,8 +24,10 @@ export class AuthEffects {
       mergeMap(action =>
         this.http.post<any>(`${environment.apiUrl}/auth/login`, action.credentials).pipe(
           map(response => {
-            localStorage.setItem('token', response.access_token);
-            localStorage.setItem('user', JSON.stringify(response.user));
+            if (!response?.access_token || !isValidJwt(response.access_token)) {
+              return AuthActions.loginFailure({ error: 'The server returned an invalid session token.' });
+            }
+            this.authSession.persist(response.user, response.access_token);
             return AuthActions.loginSuccess({ user: response.user, token: response.access_token });
           }),
           catchError(error => of(AuthActions.loginFailure({ error: error.error?.message || 'Login failed' })))
@@ -33,7 +40,10 @@ export class AuthEffects {
     () =>
       this.actions$.pipe(
         ofType(AuthActions.loginSuccess),
-        tap(() => this.router.navigate(['/dashboard']))
+        tap(() => {
+          this.notifications.reset();
+          this.router.navigate(['/dashboard']);
+        })
       ),
     { dispatch: false }
   );
@@ -43,16 +53,9 @@ export class AuthEffects {
       ofType(AuthActions.logout),
       mergeMap(() =>
         this.http.post(`${environment.apiUrl}/auth/logout`, {}).pipe(
-          map(() => {
-            localStorage.removeItem('token');
-            localStorage.removeItem('user');
-            return AuthActions.logoutSuccess();
-          }),
-          catchError(() => {
-            localStorage.removeItem('token');
-            localStorage.removeItem('user');
-            return of(AuthActions.logoutSuccess());
-          })
+          catchError(() => of(undefined)),
+          concatMap(() => from(this.authSession.clear()).pipe(catchError(() => of(undefined)))),
+          map(() => AuthActions.logoutSuccess())
         )
       )
     )
@@ -62,7 +65,10 @@ export class AuthEffects {
     () =>
       this.actions$.pipe(
         ofType(AuthActions.logoutSuccess),
-        tap(() => this.router.navigate(['/login']))
+        tap(() => {
+          this.notifications.reset();
+          this.router.navigate(['/login']);
+        })
       ),
     { dispatch: false }
   );

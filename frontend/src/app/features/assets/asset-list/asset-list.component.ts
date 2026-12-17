@@ -1,70 +1,167 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, ElementRef, inject, OnInit, ViewChild, NgZone, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, HostListener, inject, OnInit, ViewChild, NgZone, OnDestroy, ChangeDetectorRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { AgGridModule, ICellEditorAngularComp, ICellRendererAngularComp } from 'ag-grid-angular';
 import { ColDef, GridApi, GridReadyEvent, ICellRendererParams } from 'ag-grid-community';
 import { LucideAngularModule } from 'lucide-angular';
 import { ToastrService } from 'ngx-toastr';
-import { Subject, Subscription, combineLatest, forkJoin } from 'rxjs';
+import { Observable, Subject, Subscription, combineLatest, forkJoin } from 'rxjs';
 import { debounceTime, distinctUntilChanged, take } from 'rxjs/operators';
 import { Asset, AssetService } from '../../../core/services/asset.service';
+import { AssignmentService } from '../../../core/services/assignment.service';
+import { escapeHtml } from '../../../core/utils/escape-html';
+import { DIRECT_LAPTOP_TRANSFER_MESSAGE, isDirectLaptopTransfer, isLaptopAssignmentFromStock, isLaptopCategory } from '../../../core/utils/asset-rules';
+import { getStatusBadgeClass, getStatusDotClass, getStatusOrder, getStatusTone } from '../../../core/utils/status-colors';
 import { Location, MasterDataService, Status } from '../../../core/services/master-data.service';
 import { User, UserService } from '../../../core/services/user.service';
+import { PermissionsService } from '../../../core/services/permissions.service';
 import { ConfirmationModalComponent } from '../../../shared/components/confirmation-modal/confirmation-modal.component';
-import { SkeletonLoaderComponent } from '../../../shared/components/skeleton-loader/skeleton-loader.component';
 import { ExcelExportService } from '../../../shared/services/excel-export.service';
 import { AssetImportComponent } from '../asset-import/asset-import.component';
 import { UserDetailDialogComponent } from '../../users/user-detail-dialog/user-detail-dialog.component';
-
-const SAVED_VIEWS_KEY = 'asset_saved_views';
-
-interface SavedView {
-  id: string;
-  name: string;
-  filters: Record<string, string | null>;  // status/location/etc pill filters
-  searchTerm?: string;                      // search bar keyword
-  gridFilterModel?: Record<string, any>;    // AG Grid column filter state
-}
+import { AssetDrawerComponent } from '../../../shared/components/asset-drawer/asset-drawer.component';
+import { UserHoverCardComponent } from '../../../shared/components/user-hover-card/user-hover-card.component';
 
 @Component({
   standalone: true,
   imports: [CommonModule, RouterModule, LucideAngularModule],
   template: `
     <div class="flex items-center justify-between w-full h-full group pr-2">
-      <div class="flex items-center space-x-3 truncate">
-        <div *ngIf="params?.data?.category" class="flex-shrink-0 w-7 h-7 rounded-lg flex items-center justify-center bg-{{params.data.category.color || 'slate'}}-50 text-{{params.data.category.color || 'slate'}}-600 border border-{{params.data.category.color || 'slate'}}-100"
+      <div class="flex items-center space-x-2.5 truncate">
+        <div *ngIf="params?.data?.category" class="flex-shrink-0 w-7 h-7 rounded-lg flex items-center justify-center bg-indigo-50 text-indigo-600 border border-indigo-100 shadow-2xs"
              [title]="params.data.category.name">
-          <lucide-icon [name]="params.data.category.icon || 'package'" [size]="14"></lucide-icon>
+          <lucide-icon [name]="params.data.category.icon || 'laptop'" [size]="14"></lucide-icon>
         </div>
-        <a [routerLink]="['/assets', params.data.id, 'edit']" 
-           class="text-slate-800 hover:underline font-semibold transition-all truncate">
+        <a *ngIf="permissions.canManageAssets" [routerLink]="['/assets', params?.data?.id, 'edit']"
+           class="text-slate-800 hover:text-primary hover:underline font-bold transition-all truncate text-left cursor-pointer outline-none"
+           title="Edit Asset">
           {{ params.value }}
         </a>
+        <span *ngIf="!permissions.canManageAssets" class="text-slate-800 font-bold truncate">{{ params.value }}</span>
       </div>
-      <button 
-        (click)="copyName($event)" 
-        class="opacity-0 group-hover:opacity-100 p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-primary transition-all ml-2" 
-        title="Copy Name"
-      >
-        <lucide-icon name="copy" [size]="13"></lucide-icon>
-      </button>
+      <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+        <button 
+          type="button"
+          (click)="openDrawer($event)"
+          class="p-1 hover:bg-indigo-50 rounded text-slate-400 hover:text-primary transition-all cursor-pointer"
+          title="Quick Inspect Drawer"
+          aria-label="Quick inspect asset">
+          <lucide-icon name="panel-right" [size]="13"></lucide-icon>
+        </button>
+        <button 
+          type="button"
+          (click)="copyName($event)" 
+          class="p-1 rounded transition-all cursor-pointer" 
+          [ngClass]="copied ? 'bg-emerald-50 text-emerald-600' : 'hover:bg-slate-100 text-slate-400 hover:text-primary'"
+          [title]="copied ? 'Copied!' : 'Copy Name'"
+          aria-label="Copy asset name"
+        >
+          <lucide-icon [name]="copied ? 'check' : 'copy'" [size]="13"></lucide-icon>
+        </button>
+      </div>
     </div>
   `
 })
 export class AssetNameRenderer implements ICellRendererAngularComp {
   params: any;
+  copied = false;
+  private copyTimeout: any;
   private toastr = inject(ToastrService);
+  private cdr = inject(ChangeDetectorRef);
+  readonly permissions = inject(PermissionsService);
 
   agInit(params: ICellRendererParams): void { this.params = params; }
   refresh(params: ICellRendererParams): boolean { this.params = params; return true; }
+
+  openDrawer(event: MouseEvent) {
+    event.stopPropagation();
+    event.preventDefault();
+    if (this.params?.data?.id && this.params?.context?.componentParent) {
+      this.params.context.componentParent.openAssetDrawer(this.params.data.id);
+    }
+  }
 
   copyName(event: MouseEvent) {
     event.stopPropagation();
     event.preventDefault();
     if (this.params?.value) {
-      navigator.clipboard.writeText(this.params.value);
-      this.toastr.success('Asset Name copied to clipboard');
+      const finish = () => {
+        this.toastr.success('Asset Name copied to clipboard');
+        this.copied = true;
+        this.cdr.detectChanges();
+        if (this.copyTimeout) clearTimeout(this.copyTimeout);
+        this.copyTimeout = setTimeout(() => {
+          this.copied = false;
+          this.cdr.detectChanges();
+        }, 2000);
+      };
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(this.params.value).then(finish).catch(() => { this.fallbackCopy(this.params.value); finish(); });
+      } else {
+        this.fallbackCopy(this.params.value); finish();
+      }
+    }
+  }
+
+  private fallbackCopy(text: string) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    } catch { this.toastr.error('Failed to copy'); }
+  }
+}
+
+@Component({
+  standalone: true,
+  imports: [CommonModule, LucideAngularModule],
+  template: `
+    <div class="flex items-center gap-1.5 group/assign w-full h-full">
+      <span *ngIf="!params?.data?.assignedUserId" class="text-slate-400 text-xs font-medium">Unassigned</span>
+      <button *ngIf="params?.data?.assignedUserId" 
+        data-user-hover="true"
+        (click)="openDetail($event)"
+        (mouseenter)="onHover($event)"
+        (mouseleave)="onLeave()"
+        class="text-primary hover:underline font-semibold cursor-pointer text-left truncate outline-none"
+        title="View User Details"
+        aria-label="View user details">
+        {{ params.value }}
+      </button>
+      <span *ngIf="permissions.canManageAssets" class="opacity-0 group-hover/assign:opacity-100 text-[10px] text-slate-400 transition-opacity ml-auto">double-click to edit</span>
+    </div>
+  `
+})
+export class AssignedUserRenderer implements ICellRendererAngularComp {
+  params: any;
+  readonly permissions = inject(PermissionsService);
+
+  agInit(params: ICellRendererParams): void { this.params = params; }
+  refresh(params: ICellRendererParams): boolean { this.params = params; return true; }
+
+  openDetail(event: MouseEvent) {
+    event.stopPropagation();
+    if (this.params?.data?.assignedUserId && this.params?.context?.componentParent) {
+      this.params.context.componentParent.openUserDialog(this.params.data.assignedUserId);
+    }
+  }
+
+  onHover(event: MouseEvent) {
+    if (this.params?.data?.assignedUserId && this.params?.context?.componentParent) {
+      this.params.context.componentParent.onUserHover(this.params.data.assignedUserId, event);
+    }
+  }
+
+  onLeave() {
+    if (this.params?.context?.componentParent) {
+      this.params.context.componentParent.onUserHoverLeave();
     }
   }
 }
@@ -72,19 +169,22 @@ export class AssetNameRenderer implements ICellRendererAngularComp {
 @Component({
   standalone: true,
   imports: [CommonModule, FormsModule, LucideAngularModule],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden p-2 w-64 animate-in fade-in zoom-in duration-200"
          (click)="$event.stopPropagation()">
       <div class="relative mb-2">
-        <lucide-icon 
-          name="search" 
-          [size]="14" 
-          class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
-        ></lucide-icon>
+        <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+          <lucide-icon 
+            name="search" 
+            [size]="14" 
+          ></lucide-icon>
+        </div>
         <input 
           #searchInput
           type="text" 
           [(ngModel)]="searchTerm" 
+          (ngModelChange)="onSearchChange()"
           (keydown.enter)="onEnterPressed($event)"
           [placeholder]="'Search...'" 
           class="w-full pl-9 pr-4 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary focus:bg-white transition-all"
@@ -124,17 +224,31 @@ export class SearchableCellEditorComponent implements ICellEditorAngularComp {
   values: string[] = [];
   selectedValue: string = '';
 
-  @ViewChild('searchInput', { static: true }) searchInput!: ElementRef;
+  private cdr = inject(ChangeDetectorRef);
+  @ViewChild('searchInput', { static: false }) searchInput?: ElementRef;
 
   agInit(params: any): void {
     this.params = params;
-    this.values = params.values || [];
+    let vals: string[] = [];
+    if (Array.isArray(params.values)) {
+      vals = params.values;
+    } else if (typeof params.values === 'function') {
+      const res = params.values(params);
+      vals = Array.isArray(res) ? res : (res?.values || []);
+    } else if (typeof params.colDef?.cellEditorParams === 'function') {
+      const res = params.colDef.cellEditorParams(params);
+      vals = Array.isArray(res) ? res : (res?.values || []);
+    } else if (Array.isArray(params.colDef?.cellEditorParams?.values)) {
+      vals = params.colDef.cellEditorParams.values;
+    }
+    this.values = vals;
     this.selectedValue = params.value || '';
     if (!this.selectedValue && this.values.includes('Unassigned')) {
       this.selectedValue = 'Unassigned';
     }
+    this.cdr.markForCheck();
     setTimeout(() => {
-      if (this.searchInput) {
+      if (this.searchInput?.nativeElement) {
         this.searchInput.nativeElement.focus();
       }
     }, 50);
@@ -154,8 +268,13 @@ export class SearchableCellEditorComponent implements ICellEditorAngularComp {
     return this.values.filter(v => v.toLowerCase().includes(term));
   }
 
+  onSearchChange() {
+    this.cdr.markForCheck();
+  }
+
   selectItem(item: string) {
     this.selectedValue = item;
+    this.cdr.markForCheck();
     this.params.stopEditing();
   }
 
@@ -169,34 +288,70 @@ export class SearchableCellEditorComponent implements ICellEditorAngularComp {
   }
 }
 
+import { PageHeaderService } from '../../../core/services/page-header.service';
+import { PageHeaderActionsDirective } from '../../../shared/directives/page-header-actions.directive';
+import { AssetLabelModalComponent } from '../../../shared/components/asset-label-modal/asset-label-modal.component';
+import { DocumentGenerateDialogComponent } from '../../../shared/components/document-generate-dialog/document-generate-dialog.component';
+import { DocumentService, GeneratedDocument } from '../../../core/services/document.service';
+import { saveAs } from 'file-saver';
+
 @Component({
   selector: 'app-asset-list',
   standalone: true,
-  imports: [CommonModule, RouterModule, LucideAngularModule, AgGridModule, FormsModule, AssetImportComponent, SkeletonLoaderComponent, ConfirmationModalComponent, SearchableCellEditorComponent, UserDetailDialogComponent],
+  imports: [CommonModule, RouterModule, LucideAngularModule, AgGridModule, FormsModule, AssetImportComponent, ConfirmationModalComponent, UserDetailDialogComponent, AssetDrawerComponent, UserHoverCardComponent, PageHeaderActionsDirective, AssetLabelModalComponent, DocumentGenerateDialogComponent],
   templateUrl: './asset-list.component.html',
   styleUrls: ['./asset-list.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AssetListComponent implements OnInit, OnDestroy {
+  private fallbackCopy(text: string) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    } catch { /* ignore */ }
+  }
+  private pageHeaderService = inject(PageHeaderService);
   private assetService = inject(AssetService);
+  private assignmentService = inject(AssignmentService);
   private excelExportService = inject(ExcelExportService);
   private router = inject(Router);
   private route = inject(ActivatedRoute);
   private toastr = inject(ToastrService);
   private masterDataService = inject(MasterDataService);
+  private documentService = inject(DocumentService);
   private userService = inject(UserService);
   private ngZone = inject(NgZone);
   private cdr = inject(ChangeDetectorRef);
+  readonly permissions = inject(PermissionsService);
   private subs: Subscription[] = [];
   private assetsSub?: Subscription;
 
   private gridApi!: GridApi;
+  gridContext = { componentParent: this };
   private searchSubject = new Subject<string>();
 
   assets: Asset[] = [];
   selectedCount = 0;
   showImportModal = false;
-  
+
+  // Asset Inspection Drawer State
+  selectedAssetIdForDrawer: string | null = null;
+  showAssetDrawer = false;
+
+  // Assignee Hover Card State
+  hoverUser: User | null = null;
+  showHoverCard = false;
+  hoverCardPosition = { x: 0, y: 0, triggerTop: 0, triggerBottom: 0 };
+  private hoverEnterTimeout: any;
+  private hoverTimeout: any;
+
   // Modal states
   showConfirmDelete = false;
   showUnassignConfirm = false;
@@ -204,23 +359,278 @@ export class AssetListComponent implements OnInit, OnDestroy {
   deleteType: 'single' | 'bulk' = 'single';
   assetToDelete: Asset | null = null;
   showLaptopWarningModal = false;
-  pendingAssignment: { assetId: string; userId: string | null; userName: string } | null = null;
-  laptopWarningMessage = 'This employee already has a laptop assigned. Do you want to proceed?';
+  pendingAssignment: { assetId: string; userId: string; userName: string } | null = null;
+  laptopWarningMessage = '';
+  rowMenu: { x: number; y: number; asset: Asset } | null = null;
+  showGenerateDialog = false;
+  generateDialogAsset: Asset | null = null;
   showUserDetailDialog = false;
   selectedUserIdForDialog: string | null = null;
-  
+
   loading = false;
   currentFilters: any = {};
   statuses: Status[] = [];
   locations: Location[] = [];
   users: User[] = [];
-  selectedStatusId: string | null = null;
 
-  // Saved Views
-  savedViews: SavedView[] = [];
-  showSaveViewInput = false;
-  newViewName = '';
+  openAssetDrawer(id: string): void {
+    this.ngZone.run(() => {
+      this.selectedAssetIdForDrawer = id;
+      this.showAssetDrawer = true;
+      this.cdr.markForCheck();
+    });
+  }
+
+  closeAssetDrawer(): void {
+    this.showAssetDrawer = false;
+    this.selectedAssetIdForDrawer = null;
+    this.cdr.markForCheck();
+  }
+
+  // Asset Label Modal State & Methods
+  showPrintLabelModal = false;
+  assetForLabel: any = null;
+
+  openPrintLabel(asset: any): void {
+    this.ngZone.run(() => {
+      this.assetForLabel = asset;
+      this.showPrintLabelModal = true;
+      this.cdr.markForCheck();
+    });
+  }
+
+  @HostListener('contextmenu', ['$event'])
+  onNativeContextMenu(event: MouseEvent): void {
+    if ((event.target as HTMLElement | null)?.closest('ag-grid-angular')) {
+      event.preventDefault();
+    }
+  }
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClickForMenu(event: MouseEvent): void {
+    if (!this.rowMenu) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('.asset-row-menu')) return;
+    this.closeRowMenu();
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapeKeyForMenu(): void {
+    this.closeRowMenu();
+  }
+
+  @HostListener('window:scroll')
+  onWindowScrollForMenu(): void {
+    this.closeRowMenu();
+  }
+
+  onCellContextMenu(event: any): void {
+    const mouseEvent = event?.event as MouseEvent | undefined;
+    if (!mouseEvent || !event.data) return;
+    mouseEvent.preventDefault();
+    this.openRowMenu(mouseEvent, event.data);
+  }
+
+  openRowMenu(event: MouseEvent | undefined, asset: Asset): void {
+    const clientX = event?.clientX || 0;
+    const clientY = event?.clientY || 0;
+    event?.preventDefault();
+    event?.stopPropagation();
+    this.rowMenu = {
+      x: Math.max(8, Math.min(clientX, window.innerWidth - 250)),
+      y: Math.max(8, Math.min(clientY, window.innerHeight - 280)),
+      asset,
+    };
+    this.cdr.markForCheck();
+  }
+
+  closeRowMenu(): void {
+    if (!this.rowMenu) return;
+    this.rowMenu = null;
+    this.cdr.markForCheck();
+  }
+
+  generateFromRowMenu(): void {
+    if (!this.rowMenu?.asset) return;
+    this.generateDialogAsset = this.rowMenu.asset;
+    this.showGenerateDialog = true;
+    this.closeRowMenu();
+  }
+
+  editFromRowMenu(asset: Asset): void {
+    this.closeRowMenu();
+    this.router.navigate(['/assets', asset.id, 'edit']);
+  }
+
+  labelFromRowMenu(asset: Asset): void {
+    this.closeRowMenu();
+    this.openPrintLabel(asset);
+  }
+
+  cloneFromRowMenu(asset: Asset): void {
+    this.closeRowMenu();
+    this.cloneAsset(asset);
+  }
+
+  deleteFromRowMenu(asset: Asset): void {
+    this.closeRowMenu();
+    this.confirmDeleteSingle(asset);
+  }
+
+  onGeneratedFromDialog(document?: GeneratedDocument): void {
+    this.loadAssets(this.currentFilters);
+    if (document?.id) {
+      this.documentService.download(document.id).subscribe({
+        next: blob => saveAs(blob, document.pdfFileName || 'delivery-document.pdf'),
+        error: () => this.notifyError('Document generated, but the PDF download failed'),
+      });
+    }
+  }
+
+  closePrintLabelModal(): void {
+    this.showPrintLabelModal = false;
+    this.assetForLabel = null;
+    this.cdr.markForCheck();
+  }
+
+  onDrawerAssetUpdated(): void {
+    this.loadAssets(this.currentFilters);
+  }
+
+  onCardHoverChange(isHovered: boolean): void {
+    if (isHovered) {
+      if (this.hoverTimeout) clearTimeout(this.hoverTimeout);
+    } else {
+      if (this.hoverEnterTimeout) clearTimeout(this.hoverEnterTimeout);
+      if (this.hoverTimeout) clearTimeout(this.hoverTimeout);
+      this.hoverTimeout = setTimeout(() => {
+        this.ngZone.run(() => {
+          this.showHoverCard = false;
+          this.hoverUser = null;
+          this.cdr.markForCheck();
+          this.cdr.detectChanges();
+        });
+      }, 50);
+    }
+  }
+
+  openUserDialog(userIdentifier?: string): void {
+    if (!userIdentifier) return;
+    if (this.hoverEnterTimeout) clearTimeout(this.hoverEnterTimeout);
+    if (this.hoverTimeout) clearTimeout(this.hoverTimeout);
+    this.showHoverCard = false;
+    this.hoverUser = null;
+    const user = this.users.find(u => u.id === userIdentifier || u.name.toLowerCase() === userIdentifier.toLowerCase());
+    this.selectedUserIdForDialog = user ? user.id : userIdentifier;
+    this.showUserDetailDialog = true;
+    this.cdr.detectChanges();
+  }
+
+  onUserHover(userIdentifier: string, event: MouseEvent): void {
+    if (!userIdentifier) return;
+    if (this.hoverEnterTimeout) clearTimeout(this.hoverEnterTimeout);
+
+    const target = (event.target as HTMLElement).closest('[data-user-hover]') as HTMLElement || (event.target as HTMLElement);
+    const rect = target.getBoundingClientRect();
+
+    this.hoverEnterTimeout = setTimeout(() => {
+      const user = this.users.find(u => u.id === userIdentifier || u.name.toLowerCase() === userIdentifier.toLowerCase());
+      if (user) {
+        if (this.hoverTimeout) clearTimeout(this.hoverTimeout);
+        this.ngZone.run(() => {
+          this.hoverUser = user;
+          this.hoverCardPosition = {
+            x: Math.min(rect.left, window.innerWidth - 300),
+            y: rect.bottom,
+            triggerTop: rect.top,
+            triggerBottom: rect.bottom
+          };
+          this.showHoverCard = true;
+          this.cdr.detectChanges();
+        });
+      }
+    }, 90);
+  }
+
+  onUserHoverLeave(): void {
+    if (this.hoverEnterTimeout) {
+      clearTimeout(this.hoverEnterTimeout);
+      this.hoverEnterTimeout = null;
+    }
+    if (this.hoverTimeout) clearTimeout(this.hoverTimeout);
+    this.hoverTimeout = setTimeout(() => {
+      this.ngZone.run(() => {
+        this.showHoverCard = false;
+        this.hoverUser = null;
+        this.cdr.detectChanges();
+      });
+    }, 60);
+  }
+  selectedStatusId: string | null = null;
   currentSearchTerm = '';   // tracks the live search keyword
+  mobileSearchOpen = false;
+  totalAssetsCount = 0;
+  statusCounts: Record<string, number> = {};
+  mobileVisibleCount = 50;
+  private readonly mobilePageSize = 50;
+  private skipNextSearchLoad = false;
+  private lastSearchLoadTerm = '';
+  searchLoading = false;
+
+  toggleMobileSearch(): void {
+    this.mobileSearchOpen = !this.mobileSearchOpen;
+    this.cdr.markForCheck();
+  }
+
+  get mobileAssets(): Asset[] {
+    return this.assets.slice(0, this.mobileVisibleCount);
+  }
+
+  get hasMoreMobileAssets(): boolean {
+    return this.assets.length > this.mobileVisibleCount;
+  }
+
+  loadMoreMobileAssets(): void {
+    this.mobileVisibleCount = Math.min(this.mobileVisibleCount + this.mobilePageSize, this.assets.length);
+    this.cdr.markForCheck();
+  }
+
+  trackByAssetId(index: number, asset: Asset): string {
+    return asset.id;
+  }
+
+  get activeFilterCount(): number {
+    let count = 0;
+    if (this.currentSearchTerm.trim()) count++;
+    if (this.selectedStatusId) count++;
+    if (this.currentFilters.userId) count++;
+    if (this.currentFilters.categoryId) count++;
+    if (this.gridApi) count += Object.keys(this.gridApi.getFilterModel() || {}).length;
+    return count;
+  }
+
+  clearAllFilters(): void {
+    this.skipNextSearchLoad = this.lastSearchLoadTerm !== '';
+    this.currentSearchTerm = '';
+    this.searchLoading = false;
+    this.selectedStatusId = null;
+    this.currentFilters = {};
+    this.searchSubject.next('');
+
+    this.showFloatingFilters = false;
+    if (this.gridApi) {
+      this.gridApi.setGridOption('floatingFiltersHeight', 0);
+      this.gridApi.setFilterModel(null);
+    }
+    this.rebuildColumnDefs();
+    this.loadAssets({});
+    this.saveTableState();
+    this.cdr.markForCheck();
+  }
+
+  getStatusDotColor(statusName?: string): string {
+    return getStatusDotClass(statusName);
+  }
 
   // Inline edit state
   editingCellId: string | null = null;
@@ -231,32 +641,65 @@ export class AssetListComponent implements OnInit, OnDestroy {
     sortDescending: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="color: #6366f1;"><path d="m19 12-7 7-7-7"/><path d="M12 5v14"/></svg>'
   };
 
+  private notifySuccess(msg: string, title?: string, opts?: any) {
+    setTimeout(() => this.toastr.success(msg, title, opts), 0);
+  }
+
+  private notifyError(msg: string, title?: string, opts?: any) {
+    setTimeout(() => this.toastr.error(msg, title, opts), 0);
+  }
+
+  private notifyWarning(msg: string, title?: string, opts?: any) {
+    setTimeout(() => this.toastr.warning(msg, title, opts), 0);
+  }
+
+  private notifyInfo(msg: string, title?: string, opts?: any) {
+    setTimeout(() => this.toastr.info(msg, title, opts), 0);
+  }
+
   loadAssets(params: any = {}) {
     if (this.assetsSub) {
       this.assetsSub.unsubscribe();
     }
-
     this.loading = true;
+    if (params.search) {
+      this.searchLoading = true;
+    }
     this.currentFilters = params;
+    this.lastSearchLoadTerm = (params.search || '').trim();
     this.cdr.markForCheck();
 
     this.assetsSub = this.assetService.getAssets(params).subscribe({
       next: (res: any) => {
         this.assets = res.data;
+        if (!params.statusId && !params.search) {
+          const counts: Record<string, number> = {};
+          res.data.forEach((asset: Asset) => {
+            counts[asset.statusId] = (counts[asset.statusId] || 0) + 1;
+          });
+          this.statusCounts = counts;
+          this.totalAssetsCount = res.total || res.data.length;
+        } else if (this.totalAssetsCount === 0 && res.data) {
+          this.totalAssetsCount = res.total || res.data.length;
+        }
+        this.mobileVisibleCount = this.mobilePageSize;
         this.loading = false;
-        this.cdr.detectChanges();
+        this.searchLoading = false;
+        this.cdr.markForCheck();
       },
       error: () => {
-        this.toastr.error('Failed to load assets');
+        this.notifyError('Failed to load assets');
         this.loading = false;
-        this.cdr.detectChanges();
+        this.searchLoading = false;
+        this.cdr.markForCheck();
       }
     });
   }
 
   private rebuildColumnDefs() {
     if (!this.gridApi) return;
-    this.gridApi.setGridOption('columnDefs', this.buildColumnDefs());
+    const colDefs = this.buildColumnDefs().map(col => ({ ...col, floatingFilter: this.showFloatingFilters }));
+    this.gridApi.setGridOption('columnDefs', colDefs);
   }
 
   /** Load all master-data in parallel, then do ONE grid rebuild */
@@ -266,16 +709,13 @@ export class AssetListComponent implements OnInit, OnDestroy {
       locations: this.masterDataService.getLocations().pipe(take(1)),
       users: this.userService.getUsers().pipe(take(1))
     }).subscribe(({ statuses, locations, users }) => {
-      this.statuses = statuses;
+      this.statuses = [...statuses].sort((a, b) =>
+        getStatusOrder(a.name) - getStatusOrder(b.name) || a.name.localeCompare(b.name)
+      );
       this.locations = locations;
       this.users = users;
       this.rebuildColumnDefs();
     });
-  }
-
-  openUserDialog(userId: string) {
-    this.selectedUserIdForDialog = userId;
-    this.showUserDetailDialog = true;
   }
 
   saveTableState() {
@@ -291,7 +731,8 @@ export class AssetListComponent implements OnInit, OnDestroy {
 
   onGridReady(params: GridReadyEvent) {
     this.gridApi = params.api;
-    
+    this.gridApi.setGridOption('overlayNoRowsTemplate', '<div class="py-12 text-center"><p class="text-slate-500 font-semibold text-sm">No assets match your search criteria</p><p class="text-slate-400 text-xs mt-1">Try searching by name, serial, category, location, or assignee</p></div>');
+
     // 1. Restore floating filter toggle state
     const savedStateStr = localStorage.getItem('assets_table_state');
     if (savedStateStr) {
@@ -303,7 +744,7 @@ export class AssetListComponent implements OnInit, OnDestroy {
         console.warn('Could not restore floating filter state:', e);
       }
     }
-    
+
     this.rebuildColumnDefs();
 
     // 2. Restore AG Grid column filter model
@@ -330,97 +771,64 @@ export class AssetListComponent implements OnInit, OnDestroy {
   }
 
   onSearch(event: any) {
-    const term = event.target.value as string;
+    const term = (event?.target?.value || '') as string;
     this.currentSearchTerm = term;
+    if (term.trim()) {
+      this.searchLoading = true;
+    } else {
+      this.searchLoading = false;
+    }
+    this.cdr.markForCheck();
     this.searchSubject.next(term);
+  }
+
+  onSearchEnter() {
+    this.searchLoading = true;
+    this.cdr.markForCheck();
+    const params: any = { ...this.currentFilters, search: this.currentSearchTerm.trim() };
+    const loadParams: any = {};
+    Object.keys(params).forEach(key => { if (params[key]) loadParams[key] = params[key]; });
+    this.loadAssets(loadParams);
+    this.saveTableState();
   }
 
   clearSearch() {
     this.currentSearchTerm = '';
+    this.searchLoading = false;
     this.searchSubject.next('');
+    const loadParams = { ...this.currentFilters };
+    delete loadParams.search;
+    this.loadAssets(loadParams);
+    this.saveTableState();
+    this.cdr.markForCheck();
   }
 
   filterByStatus(statusId: string | null) {
     this.selectedStatusId = statusId;
     this.currentFilters = { ...this.currentFilters, statusId };
     if (!statusId) delete this.currentFilters.statusId;
-    
+
     const loadParams = { ...this.currentFilters };
     if (this.currentSearchTerm) loadParams.search = this.currentSearchTerm;
-    
+
     this.loadAssets(loadParams);
     this.saveTableState();
-  }
-
-  // ── Saved Views ────────────────────────────────────────────────────
-
-  loadSavedViews() {
-    try {
-      const raw = localStorage.getItem(SAVED_VIEWS_KEY);
-      this.savedViews = raw ? JSON.parse(raw) : [];
-    } catch { this.savedViews = []; }
-  }
-
-  saveSavedViews() {
-    localStorage.setItem(SAVED_VIEWS_KEY, JSON.stringify(this.savedViews));
-  }
-
-  saveCurrentView() {
-    if (!this.newViewName.trim()) return;
-    const view: SavedView = {
-      id: Date.now().toString(),
-      name: this.newViewName.trim(),
-      filters: { ...this.currentFilters, statusId: this.selectedStatusId },
-      searchTerm: this.currentSearchTerm || '',
-      gridFilterModel: this.gridApi ? this.gridApi.getFilterModel() : {},
-    };
-    this.savedViews = [...this.savedViews, view];
-    this.saveSavedViews();
-    this.newViewName = '';
-    this.showSaveViewInput = false;
-    this.toastr.success(`View "${view.name}" saved`);
-  }
-
-  applyView(view: SavedView) {
-    // 1. Restore status pill
-    this.selectedStatusId = view.filters['statusId'] || null;
-
-    // 2. Restore search term
-    this.currentSearchTerm = view.searchTerm || '';
-    // Push search into the input element via a shared signal
-    // (We'll update the input value via a ViewChild alternative — use searchSubject directly)
-    this.searchSubject.next(this.currentSearchTerm);
-
-    // 3. Build reload params (pill filters + search keyword)
-    const loadParams: any = {};
-    const merged: Record<string, any> = { ...view.filters, search: this.currentSearchTerm };
-    Object.keys(merged).forEach(k => { if (merged[k]) loadParams[k] = merged[k]; });
-    this.currentFilters = { ...merged };
-    this.loadAssets(loadParams);
-
-    // 4. Restore AG Grid column filter model (after grid has data)
-    if (view.gridFilterModel && Object.keys(view.gridFilterModel).length > 0 && this.gridApi) {
-      setTimeout(() => this.gridApi.setFilterModel(view.gridFilterModel!), 200);
-    }
-  }
-
-  deleteView(view: SavedView, event: Event) {
-    event.stopPropagation();
-    this.savedViews = this.savedViews.filter(v => v.id !== view.id);
-    this.saveSavedViews();
   }
 
   // ── Delete with Undo ───────────────────────────────────────────────
 
   /** Desktop Actions column: show confirmation modal */
   confirmDeleteSingle(asset: Asset) {
+    if (!this.permissions.canDeleteAssets) return;
     this.assetToDelete = asset;
     this.deleteType = 'single';
     this.showConfirmDelete = true;
+    this.cdr.detectChanges();
   }
 
   /** Mobile card: optimistic remove + 6s undo toast */
   deleteSingleWithUndo(asset: Asset) {
+    if (!this.permissions.canDeleteAssets) return;
     // Optimistically remove
     const idx = this.assets.findIndex(a => a.id === asset.id);
     if (idx > -1) this.assets = this.assets.filter(a => a.id !== asset.id);
@@ -430,8 +838,8 @@ export class AssetListComponent implements OnInit, OnDestroy {
     // Custom undo toast via innerHTML
     const toastRef = this.toastr.warning(
       `<div class="flex items-center justify-between gap-3">
-        <span>Asset <strong>${asset.name}</strong> deleted.</span>
-        <button id="undo-btn-${asset.id}"
+        <span>Asset <strong>${escapeHtml(asset.name)}</strong> deleted.</span>
+        <button id="undo-btn-${escapeHtml(asset.id)}"
           style="background:#4f46e5;color:#fff;border:none;padding:4px 10px;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;">
           Undo
         </button>
@@ -485,9 +893,10 @@ export class AssetListComponent implements OnInit, OnDestroy {
   }
 
   confirmDeleteBulk() {
-    if (this.selectedCount === 0) return;
+    if (!this.permissions.canDeleteAssets || this.selectedCount === 0) return;
     this.deleteType = 'bulk';
     this.showConfirmDelete = true;
+    this.cdr.detectChanges();
   }
 
   cancelDelete() {
@@ -498,6 +907,7 @@ export class AssetListComponent implements OnInit, OnDestroy {
   }
 
   executeDelete(force: boolean = false) {
+    if (!this.permissions.canDeleteAssets) return;
     if (this.deleteType === 'single' && this.assetToDelete) {
       this.assetService.deleteAsset(this.assetToDelete.id, force).subscribe({
         next: () => {
@@ -519,7 +929,7 @@ export class AssetListComponent implements OnInit, OnDestroy {
     } else if (this.deleteType === 'bulk') {
       const selectedNodes = this.gridApi.getSelectedNodes();
       const ids = selectedNodes.map(node => node.data.id);
-      
+
       this.assetService.bulkDeleteAssets(ids, force).subscribe({
         next: (res: any) => {
           if (res.errors && res.errors.length > 0 && !force) {
@@ -559,20 +969,44 @@ export class AssetListComponent implements OnInit, OnDestroy {
   }
 
   async exportToExcel() {
-    const dataToExport = this.assets.map(asset => ({
-      'Name': asset.name,
-      'Serial Number': asset.serialNumber,
-      'Status': asset.status?.name || '',
-      'Location': asset.location?.name || '',
-      'Assigned To': asset.assignedUser?.name || 'Unassigned',
-      'Category': asset.category?.name || '',
-      'Notes': asset.notes || ''
-    }));
-    await this.excelExportService.exportToExcel(dataToExport, 'assets');
+    const assetsToExport = this.getAssetsForExport();
+    if (assetsToExport.length === 0) {
+      this.notifyWarning('No assets to export');
+      return;
+    }
+    try {
+      this.notifyInfo('Preparing Excel export...');
+      const dataToExport = assetsToExport.map(asset => ({
+        'Name': asset.name,
+        'Serial Number': asset.serialNumber,
+        'Status': asset.status?.name || '',
+        'Location': asset.location?.name || '',
+        'Assigned To': asset.assignedUser?.name || 'Unassigned',
+        'Category': asset.category?.name || '',
+        'Notes': asset.notes || ''
+      }));
+      await this.excelExportService.exportToExcel(dataToExport, 'assets');
+      this.notifySuccess('Assets exported to Excel');
+    } catch (err: any) {
+      console.error('Failed to export assets to Excel:', err);
+      this.notifyError('Failed to export assets to Excel');
+    }
+  }
+
+  private getAssetsForExport(): Asset[] {
+    if (!this.gridApi) return [...this.assets];
+
+    const displayedAssets: Asset[] = [];
+    for (let index = 0; index < this.gridApi.getDisplayedRowCount(); index++) {
+      const rowNode = this.gridApi.getDisplayedRowAtIndex(index);
+      if (rowNode?.data) displayedAssets.push(rowNode.data);
+    }
+    return displayedAssets;
   }
 
   // ── Clone Asset ────────────────────────────────────────────────────
   cloneAsset(asset: Asset) {
+    if (!this.permissions.canManageAssets) return;
     this.router.navigate(['/assets/new'], {
       state: {
         cloneData: {
@@ -581,6 +1015,11 @@ export class AssetListComponent implements OnInit, OnDestroy {
           statusId: asset.statusId,
           locationId: asset.locationId,
           notes: asset.notes,
+          manufacturer: asset.manufacturer,
+          model: asset.model,
+          deviceName: asset.deviceName,
+          chargerIncluded: asset.chargerIncluded,
+          accessories: asset.accessories,
           imageUrl: asset.imageUrl
         }
       }
@@ -589,6 +1028,7 @@ export class AssetListComponent implements OnInit, OnDestroy {
 
   // ── Inline Status Edit (mobile card) ──────────────────────────────
   onMobileStatusChange(asset: Asset, newStatusId: string) {
+    if (!this.permissions.canManageAssets || asset.assignedUserId) return;
     const originalStatusId = asset.statusId;
     asset.statusId = newStatusId;
     const newStatus = this.statuses.find(s => s.id === newStatusId);
@@ -606,49 +1046,77 @@ export class AssetListComponent implements OnInit, OnDestroy {
   // ── Column Definitions ─────────────────────────────────────────────
   buildColumnDefs(): ColDef[] {
     return [
-      { 
-        field: 'name', 
-        headerName: 'Asset Name', 
+      {
+        field: 'name',
+        headerName: 'Asset Name',
         flex: 2.5,
         cellRenderer: AssetNameRenderer
       },
-      { 
-        field: 'serialNumber', 
-        headerName: 'Serial No.', 
-        flex: 1.8,
+      {
+        field: 'serialNumber',
+        headerName: 'Serial No.',
+        flex: 1.2,
         cellRenderer: (params: any) => {
           if (!params.value) return '-';
           return `
             <div class="flex items-center justify-between group">
-              <span class="truncate font-mono text-xs">${params.value}</span>
-              <button class="copy-btn opacity-0 group-hover:opacity-100 p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-primary transition-all ml-2" title="Copy">
-                <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+              <span class="truncate font-mono text-xs">${escapeHtml(params.value)}</span>
+              <button class="copy-btn opacity-0 group-hover:opacity-100 p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-primary transition-all ml-2 flex items-center justify-center cursor-pointer" title="Copy" aria-label="Copy serial number">
+                <svg class="copy-icon" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                <svg class="check-icon hidden text-emerald-600" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
               </button>
             </div>
           `;
         },
         onCellClicked: (event: any) => {
-          if (event.event?.target?.closest('.copy-btn')) {
-            navigator.clipboard.writeText(event.value);
-            this.toastr.success('Copied to clipboard');
+          const btn = event.event?.target?.closest('.copy-btn') as HTMLElement;
+          if (btn) {
+            const finish = () => {
+              this.toastr.success('Copied to clipboard');
+              const copyIcon = btn.querySelector('.copy-icon');
+              const checkIcon = btn.querySelector('.check-icon');
+              if (copyIcon && checkIcon) {
+                copyIcon.classList.add('hidden');
+                checkIcon.classList.remove('hidden');
+                btn.classList.add('bg-emerald-50', 'text-emerald-600');
+                setTimeout(() => {
+                  copyIcon.classList.remove('hidden');
+                  checkIcon.classList.add('hidden');
+                  btn.classList.remove('bg-emerald-50', 'text-emerald-600');
+                }, 2000);
+              }
+            };
+            if (navigator.clipboard && window.isSecureContext) {
+              navigator.clipboard.writeText(event.value).then(finish).catch(() => {
+                this.fallbackCopy(event.value); finish();
+              });
+            } else {
+              this.fallbackCopy(event.value); finish();
+            }
           }
         }
       },
-      { field: 'category.name', headerName: 'Category', flex: 1, cellClass: 'text-slate-500 font-medium' },
-      { 
-        field: 'status.name', 
-        headerName: 'Status', 
-        flex: 1.2,
-        editable: (params: any) => !params.data?.assignedUserId,
+      { field: 'category.name', headerName: 'Category', flex: 0.8, cellClass: 'text-slate-500 font-medium' },
+      {
+        field: 'status.name',
+        headerName: 'Status',
+        flex: 1,
+        headerClass: 'ag-header-center',
+        cellClass: 'flex items-center justify-center text-center',
+        editable: (params: any) => this.permissions.canManageAssets && !params.data?.assignedUserId,
         cellEditor: 'agSelectCellEditor',
         cellEditorParams: { values: this.statuses.map(s => s.name) },
         cellRenderer: (params: any) => {
-          const colorClass = params.data?.status?.colorClass || 'bg-slate-100 text-slate-700';
           const name = params.value || 'Unknown';
-          const editable = !params.data?.assignedUserId;
-          return `<div class="flex items-center gap-1.5 group/status">
-            <span class="px-2.5 py-0.5 rounded-full text-xs font-medium ${colorClass}">${name}</span>
-            ${editable ? '<span class="opacity-0 group-hover/status:opacity-100 text-[10px] text-slate-400 transition-opacity">click to edit</span>' : ''}
+          const tone = getStatusTone(name);
+          const badgeCls = getStatusBadgeClass(name);
+          const dotCls = getStatusDotClass(name) + (tone === 'stock' ? ' ring-2 ring-emerald-200 animate-pulse' : '');
+
+          return `<div class="flex items-center justify-center w-full">
+            <span class="inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${badgeCls} border tracking-wide shadow-2xs">
+              <span class="inline-block w-1.5 h-1.5 rounded-full ${dotCls} mr-1.5"></span>
+              <span>${escapeHtml(name)}</span>
+            </span>
           </div>`;
         },
         onCellValueChanged: (params: any) => {
@@ -666,13 +1134,13 @@ export class AssetListComponent implements OnInit, OnDestroy {
           });
         }
       },
-      { 
-        field: 'location.name', 
-        headerName: 'Location', 
+      {
+        field: 'location.name',
+        headerName: 'Location',
         flex: 1.5,
-        editable: true,
+        editable: this.permissions.canManageAssets,
         cellEditor: SearchableCellEditorComponent,
-        cellEditorParams: { values: this.locations.map(l => l.name) },
+        cellEditorParams: () => ({ values: this.locations.map(l => l.name) }),
         valueSetter: (params: any) => {
           if (!params.data.location) {
             params.data.location = {};
@@ -683,8 +1151,8 @@ export class AssetListComponent implements OnInit, OnDestroy {
         cellRenderer: (params: any) => {
           const name = params.value || '-';
           return `<div class="flex items-center gap-1.5 group/loc">
-            <span>${name}</span>
-            <span class="opacity-0 group-hover/loc:opacity-100 text-[10px] text-slate-400 transition-opacity">click to edit</span>
+            <span>${escapeHtml(name)}</span>
+            ${this.permissions.canManageAssets ? '<span class="opacity-0 group-hover/loc:opacity-100 text-[10px] text-slate-400 transition-opacity">click to edit</span>' : ''}
           </div>`;
         },
         onCellValueChanged: (params: any) => {
@@ -703,13 +1171,14 @@ export class AssetListComponent implements OnInit, OnDestroy {
         }
 
       },
-      { 
-        field: 'assignedUser.name', 
-        headerName: 'Assigned To', 
-        flex: 1.5,
-        editable: true,
+      {
+        field: 'assignedUser.name',
+        headerName: 'Assigned To',
+        flex: 2.5,
+        editable: this.permissions.canManageAssets,
         cellEditor: SearchableCellEditorComponent,
-        cellEditorParams: { values: ['Unassigned', ...this.users.map(u => u.name)] },
+        cellEditorParams: () => ({ values: ['Unassigned', ...this.users.map(u => u.name)] }),
+        cellRenderer: AssignedUserRenderer,
         valueSetter: (params: any) => {
           if (!params.data.assignedUser) {
             params.data.assignedUser = {};
@@ -717,36 +1186,11 @@ export class AssetListComponent implements OnInit, OnDestroy {
           params.data.assignedUser.name = params.newValue;
           return true;
         },
-        cellRenderer: (params: any) => {
-          const name = params.value || 'Unassigned';
-          const isUnassigned = name === 'Unassigned' || !params.data?.assignedUserId;
-          const displayHtml = isUnassigned
-            ? `<span class="text-slate-400 text-xs">Unassigned</span>`
-            : `<span class="user-detail-link text-primary hover:underline font-medium cursor-pointer">${name}</span>`;
-          return `<div class="flex items-center gap-1.5 group/assign">
-            ${displayHtml}
-            <span class="opacity-0 group-hover/assign:opacity-100 text-[10px] text-slate-400 transition-opacity">click to edit</span>
-          </div>`;
-        },
-        onCellClicked: (params: any) => {
-          const target = params.event?.target as HTMLElement;
-          if (target?.closest('.user-detail-link') && params.data?.assignedUserId) {
-            params.event.stopPropagation();
-            params.event.preventDefault();
-            this.ngZone.run(() => {
-              this.selectedUserIdForDialog = params.data.assignedUserId;
-              this.showUserDetailDialog = true;
-            });
-          }
-        },
         onCellValueChanged: (params: any) => {
+          if (!this.permissions.canManageAssets) return;
           this.ngZone.run(() => {
             const newUserName = params.newValue;
-            const oldUserName = params.oldValue || 'Unassigned';
-            if (newUserName === oldUserName) return;
-
-            const catName = params.data.category?.name?.toLowerCase() || '';
-            const isLaptop = catName === 'laptop' || catName === 'laptops' || catName.includes('laptop');
+            if (newUserName === (params.oldValue || 'Unassigned')) return;
 
             let newUserId: string | null = null;
             if (newUserName && newUserName !== 'Unassigned') {
@@ -758,101 +1202,53 @@ export class AssetListComponent implements OnInit, OnDestroy {
               }
               newUserId = foundUser.id;
             }
-
-            // Case A: Block direct transfer of an in-use laptop
-            if (isLaptop && oldUserName !== 'Unassigned' && newUserName !== 'Unassigned' && newUserId) {
-              this.assetService.getAssets({ assignedUserId: newUserId }).subscribe({
-                next: (res: any) => {
-                  const existingLaptop = res.data.find((a: any) => 
-                    a.id !== params.data.id && 
-                    (a.category?.name?.toLowerCase() === 'laptop' || 
-                     a.category?.name?.toLowerCase() === 'laptops' || 
-                     a.category?.name?.toLowerCase().includes('laptop'))
-                  );
-                  if (existingLaptop) {
-                    this.toastr.error(
-                      `This laptop is currently assigned to ${oldUserName} and must be returned to stock before transferring. Additionally, ${newUserName} already has a laptop assigned with serial ${existingLaptop.serialNumber || 'N/A'}.`,
-                      'Transfer Blocked',
-                      { timeOut: 8000 }
-                    );
-                  } else {
-                    this.toastr.error(
-                      `This laptop is currently assigned to ${oldUserName} and must be returned to stock before transferring.`,
-                      'Transfer Blocked',
-                      { timeOut: 6000 }
-                    );
-                  }
-                  this.loadAssets(this.currentFilters);
-                },
-                error: () => {
-                  this.toastr.error(`This laptop is currently assigned to ${oldUserName} and must be returned to stock before transferring.`);
-                  this.loadAssets(this.currentFilters);
-                }
-              });
+            if (isDirectLaptopTransfer(params.data, newUserId)) {
+              this.toastr.error(DIRECT_LAPTOP_TRANSFER_MESSAGE, 'Transfer Blocked', { timeOut: 6000 });
+              this.loadAssets(this.currentFilters);
               return;
             }
-
-            // Case B: Normal assignment flow (laptop is in stock / unassigned)
-            if (isLaptop && newUserId) {
+            if (isLaptopAssignmentFromStock(params.data, newUserId)) {
               this.assetService.getAssets({ assignedUserId: newUserId }).subscribe({
                 next: (res: any) => {
-                  const existingLaptop = res.data.find((a: any) => 
-                    a.id !== params.data.id && 
-                    (a.category?.name?.toLowerCase() === 'laptop' || 
-                     a.category?.name?.toLowerCase() === 'laptops' || 
-                     a.category?.name?.toLowerCase().includes('laptop'))
-                  );
-                  if (existingLaptop) {
-                    this.pendingAssignment = {
-                      assetId: params.data.id,
-                      userId: newUserId,
-                      userName: newUserName
-                    };
+                  const existingLaptop = res.data.find((asset: any) => asset.id !== params.data.id && isLaptopCategory(asset.category?.name));
+                  if (existingLaptop && newUserId) {
+                    this.pendingAssignment = { assetId: params.data.id, userId: newUserId, userName: newUserName };
                     this.laptopWarningMessage = `This employee already has a laptop assigned (Serial: ${existingLaptop.serialNumber || 'N/A'}). Do you want to proceed?`;
                     this.showLaptopWarningModal = true;
+                    this.cdr.markForCheck();
                   } else {
                     this.executeAssetAssignment(params.data.id, newUserId);
                   }
                 },
-                error: () => {
-                  this.executeAssetAssignment(params.data.id, newUserId);
-                }
+                error: () => this.executeAssetAssignment(params.data.id, newUserId)
               });
-            } else {
-              this.executeAssetAssignment(params.data.id, newUserId);
+              return;
             }
+            this.executeAssetAssignment(params.data.id, newUserId);
           });
         }
       },
       {
         headerName: 'Actions',
-        width: 130,
+        width: 88,
         sortable: false,
         filter: false,
         resizable: false,
         suppressMovable: true,
         pinned: 'right' as const,
-        cellRenderer: (params: any) => {
-          return `
-            <div class="flex items-center gap-1 h-full">
-              <a href="/assets/${params.data.id}/edit"
-                 class="action-edit-btn p-1.5 hover:bg-indigo-50 text-slate-400 hover:text-primary rounded-lg transition-all"
-                 title="Edit">
-                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
-              </a>
-              <button class="action-clone-btn p-1.5 hover:bg-indigo-50 text-slate-400 hover:text-indigo-500 rounded-lg transition-all" title="Duplicate">
-                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
-              </button>
-              <button class="action-delete-btn p-1.5 hover:bg-rose-50 text-slate-400 hover:text-rose-500 rounded-lg transition-all" title="Delete">
-                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
-              </button>
-            </div>
-          `;
-        },
+        cellRenderer: () => `
+          <div class="flex items-center justify-center h-full">
+            <button class="action-menu-btn p-2 rounded-lg text-slate-400 hover:text-primary hover:bg-indigo-50 transition-all cursor-pointer"
+                    title="Asset actions" aria-label="Asset actions">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                <circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/>
+              </svg>
+            </button>
+          </div>
+        `,
         onCellClicked: (params: any) => {
           const target = params.event?.target as HTMLElement;
-          if (target?.closest('.action-delete-btn')) this.confirmDeleteSingle(params.data);
-          else if (target?.closest('.action-clone-btn')) this.cloneAsset(params.data);
+          if (target?.closest('.action-menu-btn')) this.openRowMenu(params.event, params.data);
         }
       }
     ];
@@ -869,11 +1265,11 @@ export class AssetListComponent implements OnInit, OnDestroy {
 
   rowSelection: 'single' | 'multiple' = 'multiple';
   showFloatingFilters = false;
-  
+
   ngOnInit() {
+    this.pageHeaderService.setHeader({ title: 'IT Assets', subtitle: 'Manage and track physical equipment' });
     // Load master data first (statuses, locations, users) in ONE parallel call
     this.loadMasterData();
-    this.loadSavedViews();
 
     // Restore table state from local storage on load
     const savedStateStr = localStorage.getItem('assets_table_state');
@@ -909,7 +1305,7 @@ export class AssetListComponent implements OnInit, OnDestroy {
           this.currentFilters = {};
         }
       }
-      
+
       const loadParams: any = {};
       Object.keys(this.currentFilters).forEach(key => {
         if (this.currentFilters[key]) loadParams[key] = this.currentFilters[key];
@@ -922,10 +1318,16 @@ export class AssetListComponent implements OnInit, OnDestroy {
       this.saveTableState();
     });
     this.subs.push(qpSub);
-    
-    const searchSub = this.searchSubject.pipe(debounceTime(350), distinctUntilChanged()).subscribe(searchTerm => {
+
+    const searchSub = this.searchSubject.pipe(debounceTime(300), distinctUntilChanged()).subscribe(searchTerm => {
       this.currentSearchTerm = searchTerm;
-      const params: any = { ...this.currentFilters, search: searchTerm };
+      if (this.skipNextSearchLoad) {
+        this.skipNextSearchLoad = false;
+        this.lastSearchLoadTerm = '';
+        this.saveTableState();
+        return;
+      }
+      const params: any = { ...this.currentFilters, search: searchTerm.trim() };
       const loadParams: any = {};
       Object.keys(params).forEach(key => { if (params[key]) loadParams[key] = params[key]; });
       this.loadAssets(loadParams);
@@ -963,20 +1365,25 @@ export class AssetListComponent implements OnInit, OnDestroy {
   }
 
   executeAssetAssignment(assetId: string, userId: string | null) {
-    this.assetService.updateAsset(assetId, { assignedUserId: userId }).subscribe({
-      next: (updatedAsset: any) => {
-        this.toastr.success(userId ? `Assigned to ${updatedAsset.assignedUser?.name}` : 'Asset unassigned');
-        this.updateLocalAsset(updatedAsset);
+    if (!this.permissions.canManageAssets) return;
+    const targetUser = this.users.find(user => user.id === userId);
+    const request: Observable<any> = userId
+      ? this.assignmentService.createAssignment({ assetId, userId, assignedAt: new Date().toISOString() })
+      : this.assetService.updateAsset(assetId, { assignedUserId: null });
+
+    request.subscribe({
+      next: () => {
+        this.toastr.success(userId ? `Assigned to ${targetUser?.name || 'User'}` : 'Asset unassigned');
+        this.loadAssets(this.currentFilters);
       },
-      error: () => {
-        this.toastr.error('Failed to update assignment');
+      error: (error: any) => {
+        this.toastr.error(error?.error?.message || 'Failed to update assignment');
         this.loadAssets(this.currentFilters);
       }
     });
   }
 
-
-  confirmLaptopAssignment() {
+  confirmLaptopAssignment(): void {
     this.showLaptopWarningModal = false;
     if (this.pendingAssignment) {
       this.executeAssetAssignment(this.pendingAssignment.assetId, this.pendingAssignment.userId);
@@ -984,7 +1391,7 @@ export class AssetListComponent implements OnInit, OnDestroy {
     }
   }
 
-  cancelLaptopAssignment() {
+  cancelLaptopAssignment(): void {
     this.showLaptopWarningModal = false;
     this.pendingAssignment = null;
     this.toastr.info('Assignment cancelled');

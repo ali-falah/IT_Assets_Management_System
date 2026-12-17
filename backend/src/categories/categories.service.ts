@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { Asset } from '../assets/entities/asset.entity';
 import { CreateCategoryDto } from './dto/create-category.dto';
 import { UpdateCategoryDto } from './dto/update-category.dto';
 import { Category } from './entities/category.entity';
@@ -10,6 +11,8 @@ export class CategoriesService {
   constructor(
     @InjectRepository(Category)
     private categoriesRepository: Repository<Category>,
+    @InjectRepository(Asset)
+    private assetsRepository: Repository<Asset>,
   ) {}
 
   async onModuleInit() {
@@ -108,12 +111,20 @@ export class CategoriesService {
 
   async update(id: string, updateCategoryDto: UpdateCategoryDto): Promise<Category> {
     const category = await this.findOne(id);
+    if (updateCategoryDto.name && updateCategoryDto.name !== category.name) {
+      const existing = await this.categoriesRepository.findOne({ where: { name: updateCategoryDto.name } });
+      if (existing) throw new ConflictException('Category with this name already exists');
+    }
     Object.assign(category, updateCategoryDto);
     return this.categoriesRepository.save(category);
   }
 
   async remove(id: string): Promise<void> {
     const category = await this.findOne(id);
+    const count = await this.assetsRepository.count({ where: { categoryId: id } });
+    if (count > 0) {
+      throw new ConflictException(`Category "${category.name}" is used by ${count} assets`);
+    }
     await this.categoriesRepository.remove(category);
   }
 

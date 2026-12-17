@@ -1,11 +1,14 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, HostListener, OnDestroy, OnInit, inject } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, HostListener, OnDestroy, OnInit, inject } from '@angular/core';
 import { NavigationEnd, Router, RouterModule, RouterOutlet } from '@angular/router';
 import { Store } from '@ngrx/store';
 import { LucideAngularModule } from 'lucide-angular';
 import { Observable, Subject, Subscription, debounceTime, distinctUntilChanged, map, of, switchMap } from 'rxjs';
 import { filter } from 'rxjs/operators';
 import { OfflineManagerService } from '../services/offline-manager.service';
+import { NotificationsService } from '../services/notifications.service';
+import { PermissionsService } from '../services/permissions.service';
+import { PageHeaderService } from '../services/page-header.service';
 import { PlatformService } from '../services/platform.service';
 import { SearchResult, SearchService } from '../services/search.service';
 import { User } from '../services/user.service';
@@ -21,17 +24,27 @@ import { AuthState } from '../store/auth/auth.reducer';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LayoutComponent implements OnInit, OnDestroy {
+  public pageHeaderService = inject(PageHeaderService);
+  readonly permissions = inject(PermissionsService);
   private store = inject(Store<{ auth: AuthState }>);
   private router = inject(Router);
   private searchService = inject(SearchService);
   private offlineManager = inject(OfflineManagerService);
+  private notifications = inject(NotificationsService);
   private platform = inject(PlatformService);
+  private cdr = inject(ChangeDetectorRef);
   private routerSubscription?: Subscription;
   private searchSubscription?: Subscription;
 
-  isCollapsed = false;
+  isCollapsed = localStorage.getItem('sidebar_collapsed') !== null
+    ? localStorage.getItem('sidebar_collapsed') === 'true'
+    : true; // Default closed
+
   isProfileMenuOpen = false;
   isCommandPaletteOpen = false;
+  showNotifications = false;
+  notifications$ = this.notifications.notifications$;
+  unreadCount$ = this.notifications.unreadCount$;
   isMobile = this.platform.isMobile;
 
   // Offline / queue state
@@ -53,12 +66,12 @@ export class LayoutComponent implements OnInit, OnDestroy {
     })
   );
 
-  isAdmin = false;
+  get isAdmin(): boolean {
+    return this.permissions.isAdmin;
+  }
 
   ngOnInit() {
-    this.store.select(state => state.auth.user).subscribe((user: any) => {
-      this.isAdmin = user?.role === 'admin' || user?.role?.name === 'admin';
-    });
+    this.notifications.load().subscribe({ error: () => {} });
 
     // Track online/offline for banner
     const ts = this.offlineManager.getLastSyncedAt();
@@ -95,6 +108,7 @@ export class LayoutComponent implements OnInit, OnDestroy {
     ).subscribe(() => {
       this.isProfileMenuOpen = false;
       this.isCommandPaletteOpen = false;
+      this.showNotifications = false;
     });
 
     this.checkScreenSize();
@@ -107,24 +121,45 @@ export class LayoutComponent implements OnInit, OnDestroy {
   }
 
   private checkScreenSize() {
-    if (window.innerWidth < 1024) {
-      this.isCollapsed = true;
+    const saved = localStorage.getItem('sidebar_collapsed');
+    if (saved !== null) {
+      this.isCollapsed = saved === 'true';
     } else {
-      this.isCollapsed = false;
+      this.isCollapsed = true; // Default closed
     }
   }
 
   toggleSidebar() {
     this.isCollapsed = !this.isCollapsed;
+    localStorage.setItem('sidebar_collapsed', String(this.isCollapsed));
+    this.cdr.markForCheck();
   }
 
   toggleProfileMenu(event?: MouseEvent) {
     if (event) event.stopPropagation();
     this.isProfileMenuOpen = !this.isProfileMenuOpen;
+    this.cdr.markForCheck();
   }
 
   logout() {
     this.store.dispatch(AuthActions.logout());
+  }
+
+  toggleNotifications(): void {
+    this.showNotifications = !this.showNotifications;
+    if (this.showNotifications) {
+      this.isProfileMenuOpen = false;
+      this.notifications.load(true).subscribe({ error: () => {} });
+    }
+    this.cdr.markForCheck();
+  }
+
+  markNotificationRead(id: string): void {
+    this.notifications.markRead(id).subscribe({ error: () => {} });
+  }
+
+  markAllNotificationsRead(): void {
+    this.notifications.markAllRead().subscribe({ error: () => {} });
   }
 
   openCommandPalette() {
@@ -144,8 +179,8 @@ export class LayoutComponent implements OnInit, OnDestroy {
   navigateToResult(type: string, id: string) {
     this.closeCommandPalette();
     if (type === 'asset') {
-      this.router.navigate(['/assets', id, 'edit']);
-    } else if (type === 'user') {
+      this.router.navigate(this.permissions.canManageAssets ? ['/assets', id, 'edit'] : ['/assets']);
+    } else if (type === 'user' && this.permissions.canViewUsers) {
       this.router.navigate(['/users'], { queryParams: { userId: id } });
     }
   }
@@ -154,7 +189,14 @@ export class LayoutComponent implements OnInit, OnDestroy {
   onDocumentClick(event: MouseEvent) {
     const target = event.target as HTMLElement;
     if (!target.closest('.profile-menu-container')) {
-      this.isProfileMenuOpen = false;
+      if (this.isProfileMenuOpen) {
+        this.isProfileMenuOpen = false;
+        this.cdr.markForCheck();
+      }
+    }
+    if (!target.closest('.notification-trigger') && !target.closest('.notification-menu') && this.showNotifications) {
+      this.showNotifications = false;
+      this.cdr.markForCheck();
     }
   }
 
@@ -163,8 +205,10 @@ export class LayoutComponent implements OnInit, OnDestroy {
     if ((event.ctrlKey || event.metaKey) && event.key === 'k') {
       event.preventDefault();
       this.openCommandPalette();
-    } else if (event.key === 'Escape' && this.isCommandPaletteOpen) {
-      this.closeCommandPalette();
+    } else if (event.key === 'Escape' && (this.isCommandPaletteOpen || this.showNotifications)) {
+      event.preventDefault();
+      this.isCommandPaletteOpen = false;
+      this.showNotifications = false;
     }
   }
 }

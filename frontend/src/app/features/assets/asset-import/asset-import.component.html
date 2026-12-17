@@ -43,10 +43,10 @@
           (click)="fileInput.click()">
           <lucide-icon name="upload-cloud" [size]="32" class="text-slate-400"></lucide-icon>
           <span class="text-xs font-semibold text-slate-600">Click to upload or drag & drop</span>
-          <span class="text-[10px] text-slate-400">Excel (.xlsx, .xls)</span>
+          <span class="text-[10px] text-slate-400">Excel (.xlsx)</span>
         </div>
 
-        <input type="file" class="hidden" #fileInput (change)="onFileChange($event)" accept=".xlsx, .xls">
+        <input type="file" class="hidden" #fileInput (change)="onFileChange($event)" accept=".xlsx">
 
         <button (click)="downloadTemplate()"
           class="mt-4 text-xs font-bold text-primary hover:underline flex items-center justify-center gap-1.5 self-center">

@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { Asset } from '../assets/entities/asset.entity';
 import { CreateLocationDto } from './dto/create-location.dto';
 import { UpdateLocationDto } from './dto/update-location.dto';
 import { Location } from './entities/location.entity';
@@ -10,6 +11,8 @@ export class LocationsService {
   constructor(
     @InjectRepository(Location)
     private locationsRepository: Repository<Location>,
+    @InjectRepository(Asset)
+    private assetsRepository: Repository<Asset>,
   ) {}
 
   async create(createLocationDto: CreateLocationDto): Promise<Location> {
@@ -35,12 +38,20 @@ export class LocationsService {
 
   async update(id: string, updateLocationDto: UpdateLocationDto): Promise<Location> {
     const location = await this.findOne(id);
+    if (updateLocationDto.name && updateLocationDto.name !== location.name) {
+      const existing = await this.locationsRepository.findOne({ where: { name: updateLocationDto.name } });
+      if (existing) throw new ConflictException('Location with this name already exists');
+    }
     Object.assign(location, updateLocationDto);
     return this.locationsRepository.save(location);
   }
 
   async remove(id: string): Promise<void> {
     const location = await this.findOne(id);
+    const count = await this.assetsRepository.count({ where: { locationId: id } });
+    if (count > 0) {
+      throw new ConflictException(`Location "${location.name}" is used by ${count} assets`);
+    }
     await this.locationsRepository.remove(location);
   }
 

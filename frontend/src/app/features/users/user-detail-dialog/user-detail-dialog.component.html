@@ -1,5 +1,5 @@
-<div class="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-300">
-  <div class="bg-white w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in slide-in-from-bottom-8 duration-300">
+<div (click)="close.emit()" class="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-300">
+  <div (click)="$event.stopPropagation()" class="bg-white w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in slide-in-from-bottom-8 duration-300">
     
     <!-- Header -->
     <div class="relative bg-slate-50 border-b border-slate-100 p-6 flex items-center justify-between">
@@ -40,7 +40,13 @@
               class="px-4 py-4 text-sm font-medium border-b-2 border-transparent transition-all hover:text-primary flex-shrink-0">
         History
       </button>
-      <button (click)="activeTab = 'edit'" 
+      <button *ngIf="permissions.canManageAssets" (click)="activeTab = 'documents'"
+              [class.text-primary]="activeTab === 'documents'"
+              [class.border-primary]="activeTab === 'documents'"
+              class="px-4 py-4 text-sm font-medium border-b-2 border-transparent transition-all hover:text-primary flex-shrink-0">
+        Documents
+      </button>
+      <button *ngIf="permissions.isAdmin" (click)="activeTab = 'edit'"
               [class.text-primary]="activeTab === 'edit'"
               [class.border-primary]="activeTab === 'edit'"
               class="px-4 py-4 text-sm font-medium border-b-2 border-transparent transition-all hover:text-primary flex-shrink-0">
@@ -65,8 +71,8 @@
             <div class="p-4 rounded-xl bg-slate-50 border border-slate-100">
               <p class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Role</p>
               <div class="flex items-center space-x-2">
-                <span class="px-2 py-1 bg-indigo-100 text-primary text-xs font-bold rounded-lg uppercase">
-                  {{ user.role.name }}
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/70 capitalize">
+                  {{ (user.role && user.role.name) ? user.role.name : 'Employee' }}
                 </span>
               </div>
             </div>
@@ -169,16 +175,31 @@
           </div>
         </div>
 
+        <!-- Documents Tab -->
+        <div *ngIf="activeTab === 'documents'" class="animate-in fade-in duration-300">
+          <app-document-list [employee]="user" [assets]="user.assets || []"></app-document-list>
+        </div>
+
         <!-- Edit Tab -->
-        <div *ngIf="activeTab === 'edit'" class="animate-in fade-in duration-300">
+        <div *ngIf="activeTab === 'edit' && permissions.isAdmin" class="animate-in fade-in duration-300">
           <form [formGroup]="userForm" (ngSubmit)="onSubmit()" class="space-y-4">
             <div>
               <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5">Full Name</label>
               <input type="text" formControlName="name" class="w-full px-4 py-2.5 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all">
             </div>
             <div>
-              <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5">Email Address</label>
+              <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5">Email Address <span class="text-slate-400 font-normal lowercase">(optional)</span></label>
               <input type="email" formControlName="email" class="w-full px-4 py-2.5 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all">
+            </div>
+            <div class="grid grid-cols-2 gap-4">
+              <div>
+                <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5">Employee ID</label>
+                <input type="text" formControlName="employeeId" class="w-full px-4 py-2.5 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all">
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5">Department</label>
+                <input type="text" formControlName="department" class="w-full px-4 py-2.5 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all">
+              </div>
             </div>
             <div class="grid grid-cols-2 gap-4">
               <div>

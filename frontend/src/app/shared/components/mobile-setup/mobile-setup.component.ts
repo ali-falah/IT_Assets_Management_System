@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, EventEmitter, Output } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, EventEmitter, Output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ToastrService } from 'ngx-toastr';
 import { ServerConfigService } from '../../../core/services/server-config.service';
 
 type TestStatus = 'testing' | 'success' | 'fail' | null;
@@ -35,7 +36,11 @@ export class MobileSetupComponent {
   isTesting = false;
   history: string[] = [];
 
-  constructor(private serverConfig: ServerConfigService) {
+  constructor(
+    private serverConfig: ServerConfigService,
+    private toastr: ToastrService,
+    private cdr: ChangeDetectorRef
+  ) {
     this.history = this.serverConfig.getHistory();
   }
 
@@ -45,40 +50,60 @@ export class MobileSetupComponent {
     this.serverUrl = url;
     this.urlError = null;
     this.testStatus = null;
+    this.cdr.detectChanges();
   }
 
   async onTest(): Promise<void> {
-    if (!this.validate()) return;
+    if (!this.validate()) {
+      this.cdr.detectChanges();
+      return;
+    }
 
     this.isTesting = true;
     this.testStatus = 'testing';
+    this.cdr.detectChanges();
 
     try {
       const controller = new AbortController();
-      // 8-second timeout (LAN can be slow on first connect)
       const timeout = setTimeout(() => controller.abort(), 8000);
 
-      const normalizedUrl = this.serverUrl.trim().replace(/\/+$/, '');
+      let targetUrl = this.serverUrl.trim().replace(/\/+$/, '');
+      if (!targetUrl.endsWith('/api') && !targetUrl.includes(':3000')) {
+        targetUrl = `${targetUrl}/api`;
+      }
 
-      // Use no-cors so we don't need the server to set CORS headers.
-      // Any response (even 404/500) means the server is reachable.
-      await fetch(`${normalizedUrl}/api`, {
+      await fetch(`${targetUrl}/`, {
         method: 'GET',
         signal: controller.signal,
-        mode: 'no-cors',
       });
 
       clearTimeout(timeout);
       this.testStatus = 'success';
-    } catch (e: any) {
-      this.testStatus = 'fail';
+      this.toastr.success('Connected to backend server successfully!', 'Server Online');
+    } catch {
+      try {
+        let fallbackUrl = this.serverUrl.trim().replace(/\/+$/, '');
+        if (!fallbackUrl.endsWith('/api') && !fallbackUrl.includes(':3000')) {
+          fallbackUrl = `${fallbackUrl}/api`;
+        }
+        await fetch(fallbackUrl, { method: 'GET', mode: 'no-cors' });
+        this.testStatus = 'success';
+        this.toastr.success('Connected to backend server successfully!', 'Server Online');
+      } catch {
+        this.testStatus = 'fail';
+        this.toastr.error('Unable to reach server. Please check IP address, port, and Wi-Fi.', 'Connection Failed');
+      }
     } finally {
       this.isTesting = false;
+      this.cdr.detectChanges();
     }
   }
 
   onSave(): void {
-    if (!this.validate()) return;
+    if (!this.validate()) {
+      this.cdr.detectChanges();
+      return;
+    }
     this.serverConfig.setApiUrl(this.serverUrl);
     this.configured.emit();
   }
@@ -108,3 +133,4 @@ export class MobileSetupComponent {
     return true;
   }
 }
+

@@ -12,15 +12,24 @@ export class User {
   @Column()
   name: string;
 
-  @Column({ unique: true })
-  email: string;
+  @Column({ type: 'varchar', unique: true, nullable: true })
+  email?: string | null;
 
-  @Column()
+
+
+
+  @Column({ type: 'varchar', nullable: true, select: false })
   @Exclude()
-  passwordHash: string;
+  passwordHash?: string | null;
 
   @Column({ default: true })
   isActive: boolean;
+
+  @Column({ type: 'varchar', nullable: true })
+  employeeId?: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  department?: string | null;
 
   @Column({ nullable: true })
   roleId: string;

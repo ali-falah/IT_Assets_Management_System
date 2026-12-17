@@ -5,6 +5,14 @@ import { Request } from 'express';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { RedisService } from '../../redis/redis.service';
 
+export interface JwtUser {
+  userId: string;
+  email: string;
+  name?: string;
+  role: string;
+  exp?: number;
+}
+
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(
@@ -19,7 +27,12 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     } as any);
   }
 
-  async validate(req: Request, payload: any) {
+  async validate(req: Request, payload: any): Promise<JwtUser> {
+    const userId = payload.userId ?? payload.sub;
+    if (userId && await this.redisService.get(`bl_user_${userId}`)) {
+      throw new UnauthorizedException('Token was invalidated by a password change');
+    }
+
     const authHeader = req.headers['authorization'];
     if (authHeader && authHeader.startsWith('Bearer ')) {
       const token = authHeader.substring(7);
@@ -28,7 +41,13 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         throw new UnauthorizedException('Token is revoked');
       }
     }
-    
-    return { userId: payload.sub, email: payload.email, role: payload.role };
+
+    return {
+      userId,
+      email: payload.email,
+      name: payload.name,
+      role: payload.role,
+      exp: payload.exp,
+    };
   }
 }

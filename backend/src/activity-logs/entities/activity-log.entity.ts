@@ -10,8 +10,20 @@ export type ActivityAction =
   | 'asset_deleted'
   | 'asset_assigned'
   | 'asset_returned'
+  | 'asset_bulk_updated'
+  | 'asset_imported'
+  | 'asset_attachment_added'
+  | 'asset_attachment_deleted'
   | 'user_created'
-  | 'user_deleted';
+  | 'user_updated'
+  | 'user_imported'
+  | 'user_deleted'
+  | 'document_generated'
+  | 'document_regenerated'
+  | 'document_signed_uploaded'
+  | 'document_signed_deleted'
+  | 'document_deleted'
+  | 'document_template_updated';
 
 @Entity('activity_logs')
 export class ActivityLog {

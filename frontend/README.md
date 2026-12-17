@@ -1,6 +1,6 @@
 # Frontend
 
-This project was generated with [Angular CLI](https://github.com/angular/angular-cli) version 17.3.17.
+This project was generated with [Angular CLI](https://angular.dev/tools/cli) version 21.2.14.
 
 ## Development server
 

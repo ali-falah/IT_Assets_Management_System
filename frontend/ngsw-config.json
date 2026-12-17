@@ -26,36 +26,5 @@
         ]
       }
     }
-  ],
-  "dataGroups": [
-    {
-      "name": "api-freshness",
-      "urls": [
-        "/api/users",
-        "/api/statuses",
-        "/api/categories",
-        "/api/locations",
-        "/api/dashboard/**",
-        "/api/assignments**"
-      ],
-      "cacheConfig": {
-        "maxSize": 100,
-        "maxAge": "1h",
-        "timeout": "10s",
-        "strategy": "freshness"
-      }
-    },
-    {
-      "name": "api-performance",
-      "urls": [
-        "/api/assets**"
-      ],
-      "cacheConfig": {
-        "maxSize": 500,
-        "maxAge": "12h",
-        "timeout": "5s",
-        "strategy": "performance"
-      }
-    }
   ]
 }

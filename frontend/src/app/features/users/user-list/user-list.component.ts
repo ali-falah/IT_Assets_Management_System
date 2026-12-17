@@ -1,28 +1,32 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, inject, OnInit, ChangeDetectorRef } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, OnInit, ChangeDetectorRef, NgZone } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { AgGridAngular } from 'ag-grid-angular';
 import { ColDef, GridApi, GridReadyEvent } from 'ag-grid-community';
 import { LucideAngularModule } from 'lucide-angular';
 import { ToastrService } from 'ngx-toastr';
-import { environment } from '../../../../environments/environment';
 import { PlatformService } from '../../../core/services/platform.service';
 import { User, UserRole, UserService } from '../../../core/services/user.service';
+import { escapeHtml } from '../../../core/utils/escape-html';
 import { ExcelExportService } from '../../../shared/services/excel-export.service';
 import { UserDetailDialogComponent } from '../user-detail-dialog/user-detail-dialog.component';
 import { UserImportComponent } from '../user-import/user-import.component';
+import { PageHeaderService } from '../../../core/services/page-header.service';
+import { PageHeaderActionsDirective } from '../../../shared/directives/page-header-actions.directive';
+import { DialogComponent } from '../../../shared/components/dialog/dialog.component';
 
 @Component({
   selector: 'app-user-list',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, AgGridAngular, UserImportComponent, UserDetailDialogComponent],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, AgGridAngular, UserImportComponent, UserDetailDialogComponent, PageHeaderActionsDirective, DialogComponent],
   templateUrl: './user-list.component.html',
   styleUrls: ['./user-list.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class UserListComponent implements OnInit {
+  private pageHeaderService = inject(PageHeaderService);
   private userService = inject(UserService);
   private excelExportService = inject(ExcelExportService);
   private platform = inject(PlatformService);
@@ -31,6 +35,7 @@ export class UserListComponent implements OnInit {
   private toastr = inject(ToastrService);
   private http = inject(HttpClient);
   private cdr = inject(ChangeDetectorRef);
+  private ngZone = inject(NgZone);
 
   openUserDetail(userId: string) {
     this.selectedUserId = userId;
@@ -60,7 +65,40 @@ export class UserListComponent implements OnInit {
   users: User[] = [];
   filteredUsers: User[] = [];
   searchTerm = '';
+  mobileSearchOpen = false;
+  selectedRoleId: string | null = null;
   roles: UserRole[] = [];
+
+  toggleMobileSearch(): void {
+    this.mobileSearchOpen = !this.mobileSearchOpen;
+    this.cdr.markForCheck();
+  }
+
+  clearSearch(): void {
+    this.searchTerm = '';
+    this.applyFilter();
+    if (this.gridApi) {
+      this.gridApi.setGridOption('quickFilterText', '');
+    }
+    this.saveTableState();
+  }
+
+  filterByRole(roleId: string | null): void {
+    this.selectedRoleId = roleId;
+    this.applyFilter();
+    this.saveTableState();
+  }
+
+  getUserCountByRole(roleId: string): number {
+    return this.users.filter(u => u.role?.id === roleId).length;
+  }
+
+  getRoleIcon(roleName?: string): string {
+    const name = (roleName || '').toLowerCase();
+    if (name.includes('admin')) return 'shield';
+    if (name.includes('tech')) return 'wrench';
+    return 'user';
+  }
   showModal = false;
   showImportModal = false;
   showDetailDialog = false;
@@ -73,7 +111,7 @@ export class UserListComponent implements OnInit {
   deleteType: 'single' | 'bulk' = 'single';
   userIdToDelete: string | null = null;
 
-  newUser = { name: '', email: '', password: '', roleId: '' };
+  newUser = { name: '', email: '', password: '', roleId: '', employeeId: '', department: '' };
 
   isMobile = this.platform.isMobile;
 
@@ -93,26 +131,40 @@ export class UserListComponent implements OnInit {
         this.openUserDetail(params.data.id);
       }
     },
-    { 
-      field: 'email', 
-      headerName: 'Email', 
+    {
+      field: 'email',
+      headerName: 'Email',
       flex: 2,
       cellRenderer: (params: any) => {
         if (!params.value) return '-';
         return `
           <div class="flex items-center justify-between group">
-            <span class="truncate">${params.value}</span>
-            <button class="copy-btn opacity-0 group-hover:opacity-100 p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-primary transition-all ml-2" 
+            <span class="truncate">${escapeHtml(params.value)}</span>
+            <button class="copy-btn opacity-0 group-hover:opacity-100 p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-primary transition-all ml-2 flex items-center justify-center cursor-pointer" 
                     title="Copy to clipboard">
-              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+              <svg class="copy-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+              <svg class="check-icon hidden text-emerald-600" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
             </button>
           </div>
         `;
       },
       onCellClicked: (event: any) => {
-        if (event.event.target.closest('.copy-btn')) {
+        const btn = event.event.target.closest('.copy-btn') as HTMLElement;
+        if (btn) {
           navigator.clipboard.writeText(event.value);
           this.toastr.success('Copied to clipboard');
+          const copyIcon = btn.querySelector('.copy-icon');
+          const checkIcon = btn.querySelector('.check-icon');
+          if (copyIcon && checkIcon) {
+            copyIcon.classList.add('hidden');
+            checkIcon.classList.remove('hidden');
+            btn.classList.add('bg-emerald-50', 'text-emerald-600');
+            setTimeout(() => {
+              copyIcon.classList.remove('hidden');
+              checkIcon.classList.add('hidden');
+              btn.classList.remove('bg-emerald-50', 'text-emerald-600');
+            }, 2000);
+          }
         }
       }
     },
@@ -126,7 +178,7 @@ export class UserListComponent implements OnInit {
         return `
           <div class="flex items-center">
             <span class="px-2.5 py-1 bg-indigo-50 text-indigo-600 rounded-lg font-bold text-xs border border-indigo-100">
-              ${count}
+              ${escapeHtml(count)}
             </span>
           </div>
         `;
@@ -136,23 +188,44 @@ export class UserListComponent implements OnInit {
       field: 'role',
       headerName: 'Role',
       flex: 1,
+      headerClass: 'ag-header-center',
+      cellClass: 'flex items-center justify-center text-center',
       valueGetter: (params: any) => params.data.role?.name,
       cellRenderer: (params: any) => {
         const role = params.data.role;
-        if (!role) return '';
-        const colorClass = role.colorClass || 'bg-slate-100 text-slate-700';
-        return `<span class="px-2 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${colorClass}">${role.name}</span>`;
+        if (!role?.name) return '<span class="text-slate-300 font-medium text-xs">—</span>';
+        const name = role.name.toLowerCase().trim();
+        const displayName = name.charAt(0).toUpperCase() + name.slice(1);
+        let badgeStyle = 'bg-slate-100 text-slate-600 border-slate-200/70';
+
+        if (name.includes('admin')) {
+          badgeStyle = 'bg-indigo-50 text-indigo-700 border-indigo-200/70';
+        } else if (name.includes('manager') || name.includes('lead')) {
+          badgeStyle = 'bg-purple-50 text-purple-700 border-purple-200/70';
+        } else if (name.includes('it') || name.includes('tech') || name.includes('support')) {
+          badgeStyle = 'bg-sky-50 text-sky-700 border-sky-200/70';
+        } else if (name.includes('view') || name.includes('audit')) {
+          badgeStyle = 'bg-amber-50 text-amber-700 border-amber-200/70';
+        }
+
+        return `<div class="flex items-center justify-center w-full">
+          <span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium border ${badgeStyle}">
+            ${escapeHtml(displayName)}
+          </span>
+        </div>`;
       }
     },
     {
       field: 'isActive',
       headerName: 'Status',
       flex: 1,
+      headerClass: 'ag-header-center',
+      cellClass: 'flex items-center justify-center text-center',
       cellRenderer: (params: any) => {
         return `
-          <div class="flex items-center">
-            <span class="h-2 w-2 rounded-full mr-2 ${params.value ? 'bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.4)]' : 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.4)]'}"></span>
-            <span class="text-xs font-medium ${params.value ? 'text-green-700' : 'text-red-700'}">${params.value ? 'Active' : 'Inactive'}</span>
+          <div class="flex items-center justify-center gap-1.5 w-full">
+            <span class="h-2 w-2 rounded-full ${params.value ? 'bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.4)]' : 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.4)]'}"></span>
+            <span class="text-xs font-semibold ${params.value ? 'text-green-700' : 'text-red-700'}">${params.value ? 'Active' : 'Inactive'}</span>
           </div>
         `;
       }
@@ -180,9 +253,13 @@ export class UserListComponent implements OnInit {
       onCellClicked: (params: any) => {
         const target = params.event?.target as HTMLElement;
         if (target?.closest('.user-delete-btn')) {
-          this.deleteUser(params.data.id);
+          this.ngZone.run(() => {
+            this.deleteUser(params.data.id);
+          });
         } else if (target?.closest('.user-view-btn')) {
-          this.openUserDetail(params.data.id);
+          this.ngZone.run(() => {
+            this.openUserDetail(params.data.id);
+          });
         }
       }
     }
@@ -203,6 +280,11 @@ export class UserListComponent implements OnInit {
   }
 
   ngOnInit() {
+    this.pageHeaderService.setHeader({
+      title: 'Users & Staff',
+      subtitle: 'Manage system access and asset assignees'
+    });
+
     const savedStateStr = localStorage.getItem('users_table_state');
     if (savedStateStr) {
       try {
@@ -218,11 +300,29 @@ export class UserListComponent implements OnInit {
     this.checkQueryParams();
   }
 
+  getRoleBadgeConfig(roleName?: string): { badgeClass: string; displayName: string } {
+    const name = (roleName || '').toLowerCase().trim();
+    const displayName = name ? name.charAt(0).toUpperCase() + name.slice(1) : 'Unassigned';
+    if (name.includes('admin')) {
+      return { badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200/70', displayName };
+    }
+    if (name.includes('manager') || name.includes('lead')) {
+      return { badgeClass: 'bg-purple-50 text-purple-700 border-purple-200/70', displayName };
+    }
+    if (name.includes('it') || name.includes('tech') || name.includes('support')) {
+      return { badgeClass: 'bg-sky-50 text-sky-700 border-sky-200/70', displayName };
+    }
+    if (name.includes('view') || name.includes('audit')) {
+      return { badgeClass: 'bg-amber-50 text-amber-700 border-amber-200/70', displayName };
+    }
+    return { badgeClass: 'bg-slate-100 text-slate-600 border-slate-200/70', displayName };
+  }
+
   checkQueryParams() {
     this.route.queryParams.subscribe((params: any) => {
       const userId = params['userId'];
       const search = params['search'];
-      
+
       if (userId) {
         this.selectedUserId = userId;
         this.showDetailDialog = true;
@@ -237,20 +337,36 @@ export class UserListComponent implements OnInit {
     });
   }
 
-  loadUsers() {
+  private notifySuccess(msg: string) {
+    setTimeout(() => this.toastr.success(msg), 0);
+  }
+
+  private notifyError(msg: string) {
+    setTimeout(() => this.toastr.error(msg), 0);
+  }
+
+  private notifyWarning(msg: string) {
+    setTimeout(() => this.toastr.warning(msg), 0);
+  }
+
+  private notifyInfo(msg: string) {
+    setTimeout(() => this.toastr.info(msg), 0);
+  }
+
+  loadUsers(skipCache = false) {
     this.loading = true;
     this.cdr.markForCheck();
-    this.userService.getUsers().subscribe({
+    this.userService.getUsers(skipCache).subscribe({
       next: (res: User[]) => {
         this.users = res;
         this.applyFilter();
         this.loading = false;
-        this.cdr.detectChanges();
+        this.cdr.markForCheck();
       },
       error: (err: any) => {
-        this.toastr.error('Failed to load users');
+        this.notifyError('Failed to load users');
         this.loading = false;
-        this.cdr.detectChanges();
+        this.cdr.markForCheck();
       }
     });
   }
@@ -260,22 +376,22 @@ export class UserListComponent implements OnInit {
       next: (res: UserRole[]) => {
         this.roles = res;
         if (res.length > 0) this.newUser.roleId = res[res.length - 1].id;
-        this.cdr.detectChanges();
+        this.cdr.markForCheck();
       },
       error: () => {
-        this.toastr.error('Failed to load roles');
-        this.cdr.detectChanges();
+        this.notifyError('Failed to load roles');
+        this.cdr.markForCheck();
       }
     });
   }
 
   openModal() {
     const defaultRoleId = this.roles.length > 0 ? this.roles[this.roles.length - 1].id : '';
-    this.newUser = { name: '', email: '', password: '', roleId: defaultRoleId };
+    this.newUser = { name: '', email: '', password: '', roleId: defaultRoleId, employeeId: '', department: '' };
     this.showModal = true;
     this.showDetailDialog = false;
     this.selectedUserId = null;
-    this.cdr.detectChanges();
+    this.cdr.markForCheck();
     this.router.navigate([], {
       relativeTo: this.route,
       queryParams: { userId: null },
@@ -285,22 +401,24 @@ export class UserListComponent implements OnInit {
 
   closeModal() {
     this.showModal = false;
-    this.cdr.detectChanges();
+    this.cdr.markForCheck();
   }
 
   public deleteSelectedUsers() {
     if (this.selectedCount === 0) {
-      this.toastr.warning('Please select users to delete');
+      this.notifyWarning('Please select users to delete');
       return;
     }
     this.deleteType = 'bulk';
     this.showConfirmDelete = true;
+    this.cdr.detectChanges();
   }
 
   deleteUser(id: string) {
     this.userIdToDelete = id;
     this.deleteType = 'single';
     this.showConfirmDelete = true;
+    this.cdr.detectChanges();
   }
 
   cancelDelete() {
@@ -308,13 +426,14 @@ export class UserListComponent implements OnInit {
     this.showUnassignConfirm = false;
     this.userIdToDelete = null;
     this.unassignErrorMsg = '';
+    this.cdr.detectChanges();
   }
 
   executeDelete(force: boolean = false) {
     if (this.deleteType === 'single' && this.userIdToDelete) {
       this.userService.deleteUser(this.userIdToDelete, force).subscribe({
         next: () => {
-          this.toastr.success('User deleted successfully');
+          this.notifySuccess('User deleted successfully');
           this.loadUsers();
           this.showConfirmDelete = false;
           this.showUnassignConfirm = false;
@@ -326,7 +445,7 @@ export class UserListComponent implements OnInit {
             this.unassignErrorMsg = err.error.message;
             this.showUnassignConfirm = true;
           } else {
-            this.toastr.error(err.error?.message || 'Failed to delete user');
+            this.notifyError(err.error?.message || 'Failed to delete user');
             this.showConfirmDelete = false;
           }
           this.cdr.detectChanges();
@@ -343,13 +462,13 @@ export class UserListComponent implements OnInit {
           } else {
             const deletedCount = res.count || 0;
             const errorCount = res.errors?.length || 0;
-            
+
             if (deletedCount > 0) {
-              this.toastr.success(`${deletedCount} users deleted successfully`);
+              this.notifySuccess(`${deletedCount} users deleted successfully`);
             }
-            
+
             if (errorCount > 0) {
-              this.toastr.error(`${errorCount} users failed to delete (Check if admin or self).`);
+              this.notifyError(`${errorCount} users failed to delete (Check if admin or self).`);
             }
 
             if (deletedCount > 0 || errorCount === 0) {
@@ -366,7 +485,7 @@ export class UserListComponent implements OnInit {
             this.unassignErrorMsg = err.error.message;
             this.showUnassignConfirm = true;
           } else {
-            this.toastr.error('Failed to delete users');
+            this.notifyError('Failed to delete users');
           }
           this.cdr.detectChanges();
         }
@@ -375,33 +494,46 @@ export class UserListComponent implements OnInit {
   }
 
   createUser() {
-    if (!this.newUser.name.trim() || !this.newUser.email.trim() || !this.newUser.password.trim()) {
-      this.toastr.warning('Please fill in all required fields');
+    if (!this.newUser.name.trim()) {
+      this.notifyWarning('Please enter Full Name');
       return;
+    }
+    const payload: any = {
+      name: this.newUser.name.trim(),
+      roleId: this.newUser.roleId || undefined,
+    };
+    if (this.newUser.employeeId?.trim()) payload.employeeId = this.newUser.employeeId.trim();
+    if (this.newUser.department?.trim()) payload.department = this.newUser.department.trim();
+    if (this.newUser.email?.trim()) {
+      payload.email = this.newUser.email.trim();
+    }
+    if (this.newUser.password?.trim()) {
+      payload.password = this.newUser.password.trim();
     }
     this.saving = true;
     this.cdr.markForCheck();
-    this.http.post(`${environment.apiUrl}/auth/register`, this.newUser).subscribe({
+    this.userService.createUser(payload).subscribe({
       next: () => {
-        this.toastr.success('User created successfully');
+        this.notifySuccess('User created successfully');
         this.showModal = false;
-        this.loadUsers();
-        this.cdr.detectChanges();
+        this.newUser = { name: '', email: '', password: '', roleId: '', employeeId: '', department: '' };
+        this.loadUsers(true);
+        this.cdr.markForCheck();
       },
       error: (err: any) => {
-        this.toastr.error(err?.error?.message || 'Failed to create user');
-        this.cdr.detectChanges();
+        this.notifyError(err?.error?.message || 'Failed to create user');
+        this.cdr.markForCheck();
       },
       complete: () => {
         this.saving = false;
-        this.cdr.detectChanges();
+        this.cdr.markForCheck();
       }
     });
   }
 
   onGridReady(params: GridReadyEvent) {
     this.gridApi = params.api;
-    
+
     // Restore quick filter text
     if (this.searchTerm) {
       this.gridApi.setGridOption('quickFilterText', this.searchTerm);
@@ -432,27 +564,45 @@ export class UserListComponent implements OnInit {
   }
 
   async exportToExcel() {
-    const dataToExport = this.users.map(user => ({
-      'Name': user.name,
-      'Email': user.email,
-      'Role': user.role?.name || '',
-      'Status': user.isActive ? 'Active' : 'Inactive',
-      'Assigned Assets (Serials)': user.assets?.map((a: any) => a.serialNumber).join(', ') || 'None'
-    }));
-    await this.excelExportService.exportToExcel(dataToExport, 'users');
+    if (!this.users || this.users.length === 0) {
+      this.notifyWarning('No users to export');
+      return;
+    }
+    try {
+      this.notifyInfo('Preparing Excel export...');
+      const dataToExport = this.users.map(user => ({
+        'Name': user.name,
+        'Email': user.email,
+        'Role': user.role?.name || '',
+        'Status': user.isActive ? 'Active' : 'Inactive',
+        'Assigned Assets (Serials)': user.assets?.map((a: any) => a.serialNumber).join(', ') || 'None'
+      }));
+      await this.excelExportService.exportToExcel(dataToExport, 'users');
+      this.notifySuccess('Users exported to Excel');
+    } catch (err: any) {
+      console.error('Failed to export users to Excel:', err);
+      this.notifyError('Failed to export users to Excel');
+    }
   }
 
   applyFilter() {
     const term = this.searchTerm.trim().toLowerCase();
-    if (!term) {
-      this.filteredUsers = [...this.users];
-    } else {
-      this.filteredUsers = this.users.filter(user => 
+    let list = this.users;
+
+    if (this.selectedRoleId) {
+      list = list.filter(user => user.role?.id === this.selectedRoleId);
+    }
+
+    if (term) {
+      list = list.filter(user =>
         (user.name?.toLowerCase().includes(term)) ||
         (user.email?.toLowerCase().includes(term)) ||
         (user.role?.name?.toLowerCase().includes(term))
       );
     }
+
+    this.filteredUsers = list;
+    this.cdr.markForCheck();
   }
 
   onSearch(event: Event) {

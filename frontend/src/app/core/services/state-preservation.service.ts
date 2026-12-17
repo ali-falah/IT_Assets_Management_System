@@ -1,12 +1,16 @@
 import { Injectable, inject } from '@angular/core';
 import { Router, NavigationEnd } from '@angular/router';
+import { Store } from '@ngrx/store';
 import { filter } from 'rxjs/operators';
 import { PlatformService } from './platform.service';
+import { AuthState } from '../store/auth/auth.reducer';
+import { isValidJwt } from '../utils/auth-token.util';
 
 @Injectable({ providedIn: 'root' })
 export class StatePreservationService {
   private router = inject(Router);
   private platform = inject(PlatformService);
+  private token = inject(Store<{ auth: AuthState }>).selectSignal(state => state.auth.token);
 
   private readonly PATH_KEY = 'preserved_app_path';
   private readonly STATE_PREFIX = 'preserved_state_';
@@ -50,15 +54,14 @@ export class StatePreservationService {
   }
 
   private onSuspend() {
-    console.log('[StatePreservationService] App is pausing/suspending, ensuring localStorage sync...');
+    // Ensuring localStorage sync on pause/suspend
   }
 
   restorePath(): boolean {
     const savedPath = localStorage.getItem(this.PATH_KEY);
-    const token = localStorage.getItem('token');
+    const token = this.token();
 
-    if (savedPath && token && savedPath !== '/' && !savedPath.includes('/login')) {
-      console.log(`[StatePreservationService] Rehydrating route: ${savedPath}`);
+    if (savedPath && isValidJwt(token) && savedPath !== '/' && !savedPath.includes('/login')) {
       this.router.navigateByUrl(savedPath);
       return true;
     }

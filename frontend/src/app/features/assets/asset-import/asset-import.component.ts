@@ -3,8 +3,8 @@ import { ChangeDetectionStrategy, Component, EventEmitter, OnInit, Output, injec
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule } from 'lucide-angular';
 import { ToastrService } from 'ngx-toastr';
-import * as XLSX from 'xlsx';
 import { AssetService } from '../../../core/services/asset.service';
+import { ExcelFileService } from '../../../core/services/excel-file.service';
 import { MasterDataService } from '../../../core/services/master-data.service';
 
 interface ImportRow {
@@ -27,6 +27,7 @@ export class AssetImportComponent implements OnInit {
   private assetService = inject(AssetService);
   private masterDataService = inject(MasterDataService);
   private toastr = inject(ToastrService);
+  private excelFiles = inject(ExcelFileService);
   private cdr = inject(ChangeDetectorRef);
 
   @Output() close = new EventEmitter<void>();
@@ -46,21 +47,13 @@ export class AssetImportComponent implements OnInit {
   previewData: ImportRow[] = [];
   importing = false;
 
-  onFileChange(event: any) {
-    const file = event.target.files[0];
+  async onFileChange(event: any) {
+    const file: File | undefined = event.target.files?.[0];
+    event.target.value = '';
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (e: any) => {
-      const data = new Uint8Array(e.target.result);
-      const workbook = XLSX.read(data, { type: 'array' });
-      const firstSheetName = workbook.SheetNames[0];
-      const worksheet = workbook.Sheets[firstSheetName];
-
-      const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 }) as any[][];
-
-      // Skip header row and map data
-      // Expected columns: Name, Serial, Status, Notes, Location
+    try {
+      const jsonData = await this.excelFiles.readRows(file);
       const rawRows = jsonData.slice(1);
 
       this.previewData = rawRows
@@ -74,7 +67,8 @@ export class AssetImportComponent implements OnInit {
           serialNumber: String(row[1] || '').trim(),
           status: String(row[2] || 'Stock'),
           notes: String(row[3] || ''),
-          location: String(row[4] || '')
+          location: String(row[4] || ''),
+          category: String(row[5] || '')
         }));
 
       if (rawRows.length > this.previewData.length) {
@@ -84,8 +78,11 @@ export class AssetImportComponent implements OnInit {
       if (this.previewData.length === 0) {
         this.toastr.warning('No valid data found in the Excel file');
       }
-    };
-    reader.readAsArrayBuffer(file);
+      this.cdr.markForCheck();
+    } catch {
+      this.toastr.error('Failed to read the Excel file. Please use a valid .xlsx template.');
+      this.cdr.markForCheck();
+    }
   }
 
   onImport() {
@@ -195,17 +192,14 @@ export class AssetImportComponent implements OnInit {
     this.previewData = parsedRows;
   }
 
-  downloadTemplate() {
+  async downloadTemplate() {
     const data = [
-      ['Model Name/Number', 'Serial Number', 'Status', 'Comments/Notes', 'Location'],
-      ['Xerox Workcentre 7545', 'SN123456789', 'In-Use', 'Main office printer', 'Rumila Office'],
-      ['Cisco Catalyst 2960-X', 'FCW224CB435', 'In-Use', 'Network switch', 'Rumila Office'],
+      ['Model Name/Number', 'Serial Number', 'Status', 'Comments/Notes', 'Location', 'Category'],
+      ['Xerox Workcentre 7545', 'SN123456789', 'In-Use', 'Main office printer', 'Rumila Office', 'Printers/Scanners'],
+      ['Cisco Catalyst 2960-X', 'FCW224CB435', 'In-Use', 'Network switch', 'Rumila Office', 'Network Devices'],
     ];
 
-    const ws = XLSX.utils.aoa_to_sheet(data);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Template');
-    XLSX.writeFile(wb, 'Asset_Import_Template.xlsx');
+    await this.excelFiles.downloadTemplate(data, 'Asset_Import_Template.xlsx', 'Template');
   }
 
   reset() {

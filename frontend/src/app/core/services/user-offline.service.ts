@@ -11,10 +11,11 @@ export interface UserRole {
 export interface User {
   id: string;
   name: string;
-  email: string;
+  email?: string;
   role: UserRole;
   isActive: boolean;
-  department?: string;
+  employeeId?: string | null;
+  department?: string | null;
   assets?: any[];
   assignments?: any[];
   createdAt?: string;

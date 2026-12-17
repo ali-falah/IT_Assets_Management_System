@@ -18,7 +18,6 @@ export interface DashboardStats {
     byStatus: StatusCount[];
   };
   byCategory: Array<{ categoryName: string; count: string }>;
-  expiringWarranties: Array<{ id: string; name: string; warrantyExpiry: string; daysLeft: number }>;
   recentActivity: Array<{ type: string; message: string; date: string }>;
 }
 
